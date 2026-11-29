@@ -911,7 +911,7 @@ func TestExitPrintsResumeAndContinueKeepsTheSession(t *testing.T) {
 		t,
 		"again\nexit\n",
 		"--resume",
-		"latest",
+		id,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -962,6 +962,65 @@ func TestResumeMissingSessionIsUsageError(t *testing.T) {
 	_, stderr, err := startCLI(t, "", "--resume", "missing")
 	var exitErr *exitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestResumeLatestIsUsageError(t *testing.T) {
+	prepare(t)
+	_, stderr, err := startCLI(t, "", "--resume", "latest")
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestWithRejectsBlankPrompt(t *testing.T) {
+	prepare(t)
+	_, stderr, err := startCLI(t, "", "--with", "  ")
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestWithFileRejectsBlankPrompt(t *testing.T) {
+	prepare(t)
+	path := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(path, []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := startCLI(t, "", "--with-file", path)
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestWithAndWithFileConflict(t *testing.T) {
+	prepare(t)
+	path := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(path, []byte("from file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := startCLI(t, "", "--with", "from flag", "--with-file", path)
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "--with and --with-file cannot be used together") {
 		t.Fatalf("err = %v", err)
 	}
 	if strings.Contains(stderr, "Usage:") {

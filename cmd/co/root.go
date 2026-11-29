@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
+	"github.com/kevinjom/co/internal/agent"
 	"github.com/kevinjom/co/internal/command"
 	"github.com/kevinjom/co/internal/config"
 	"github.com/kevinjom/co/internal/logs"
@@ -39,7 +41,8 @@ func newRootCmd() (*cobra.Command, error) {
 	cmd.PersistentFlags().String("config", "", "config file (default $HOME/.co/config.yaml)")
 	cmd.PersistentFlags().String("log-level", config.DefaultLogLevel, "log level (debug, info, warn, error)")
 	cmd.Flags().String("model", "", "model as provider/model-id")
-	cmd.Flags().String("resume", "", "resume a session id, or latest")
+	cmd.Flags().String("resume", "", "resume a session id")
+	cmd.Flags().String("with", "", "start with one user message")
 	cmd.Flags().Bool("no-history", false, "do not save the session transcript")
 	cmd.Flags().Bool("clear-scrollback", false, "erase the terminal scrollback before the TUI starts")
 	cmd.Flags().Int("max-tool-rounds", config.DefaultMaxToolRounds, "model calls that may include tools")
@@ -55,6 +58,9 @@ func newRootCmd() (*cobra.Command, error) {
 		return nil, err
 	}
 	if err := bindFlag(cmd.Flags(), "resume"); err != nil {
+		return nil, err
+	}
+	if err := bindFlag(cmd.Flags(), "with"); err != nil {
 		return nil, err
 	}
 	if err := bindFlag(cmd.Flags(), "no-history"); err != nil {
@@ -257,7 +263,17 @@ func start(cmd *cobra.Command, modelOverride string) error {
 
 	resumeID := settings.Resume
 	interactive := isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout())
+	withPrompt, withChanged, err := startupPrompt(cmd)
+	if err != nil {
+		return usageError(err)
+	}
+	if withChanged && !isTerminal(cmd.InOrStdin()) {
+		return usageError(fmt.Errorf("--with cannot be combined with piped stdin"))
+	}
 	if resumeID != "" {
+		if !validResumeID(resumeID) {
+			return usageError(fmt.Errorf("invalid session id %q", resumeID))
+		}
 		if err := app.Resume(signals.ctx, resumeID, flagModel); err != nil {
 			if sigErr := signals.err(); sigErr != nil {
 				return sigErr
@@ -287,5 +303,72 @@ func start(cmd *cobra.Command, modelOverride string) error {
 		}
 		fmt.Fprintln(cmd.ErrOrStderr(), err.Error())
 	}
+	if withChanged {
+		if err := runStartupPrompt(cmd, signals, app, withPrompt, interactive); err != nil {
+			if sigErr := signals.err(); sigErr != nil {
+				return sigErr
+			}
+			return err
+		}
+	}
 	return repl(cmd, signals, app, cwd, settings.ClearScrollback, settings.Theme)
+}
+
+var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func validResumeID(id string) bool {
+	id = strings.TrimSpace(strings.TrimSuffix(id, ".jsonl"))
+	if id == "" || id == "." || id == ".." || id == "latest" {
+		return false
+	}
+	return sessionIDPattern.MatchString(id)
+}
+
+func startupPrompt(cmd *cobra.Command) (string, bool, error) {
+	flag := cmd.Flags().Lookup("with")
+	if flag == nil || !flag.Changed {
+		return "", false, nil
+	}
+	withPrompt := strings.TrimSpace(viper.GetString("with"))
+	if withPrompt == "" {
+		return "", true, fmt.Errorf("--with requires a non-empty prompt")
+	}
+	return withPrompt, true, nil
+}
+
+func runStartupPrompt(cmd *cobra.Command, signals *signalSession, app *command.App, prompt string, interactive bool) error {
+	session := app.Session()
+	if session == nil {
+		return usageError(fmt.Errorf("model is required: set --model as provider/model-id, or set model in ~/.co/config.yaml"))
+	}
+	session.SetAsker(lineAsker(cmd.ErrOrStderr(), newLineReader(cmd.InOrStdin()).read, interactive))
+	wrote := false
+	answer, err := session.Turn(signals.ctx, prompt, func(ev agent.Event) {
+		if interactive {
+			return
+		}
+		switch ev := ev.(type) {
+		case agent.AnswerDelta:
+			fmt.Fprint(cmd.OutOrStdout(), ev.Text)
+			wrote = true
+		case agent.ReasoningDelta:
+			fmt.Fprint(cmd.ErrOrStderr(), ev.Text)
+		case agent.ToolStart:
+			fmt.Fprintf(cmd.ErrOrStderr(), "tool %s %s\n", ev.Name, ev.Detail)
+		case agent.ToolDone:
+			if ev.Err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "tool %s error: %s\n", ev.ID, ev.Err)
+			}
+		default:
+			panic(fmt.Sprintf("unhandled agent event %T", ev))
+		}
+	})
+	if !interactive {
+		if wrote {
+			fmt.Fprintln(cmd.OutOrStdout())
+		} else if err == nil && answer != "" {
+			fmt.Fprintln(cmd.OutOrStdout(), answer)
+		}
+	}
+	return err
 }

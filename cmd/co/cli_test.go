@@ -911,7 +911,7 @@ func TestExitPrintsResumeAndContinueKeepsTheSession(t *testing.T) {
 		t,
 		"again\nexit\n",
 		"--resume",
-		"latest",
+		id,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -960,6 +960,30 @@ func TestExitPrintsResumeAndContinueKeepsTheSession(t *testing.T) {
 func TestResumeMissingSessionIsUsageError(t *testing.T) {
 	prepare(t)
 	_, stderr, err := startCLI(t, "", "--resume", "missing")
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestResumeLatestIsUsageError(t *testing.T) {
+	prepare(t)
+	_, stderr, err := startCLI(t, "", "--resume", "latest")
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestWithRejectsBlankPrompt(t *testing.T) {
+	prepare(t)
+	_, stderr, err := startCLI(t, "", "--with", "  ")
 	var exitErr *exitError
 	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
 		t.Fatalf("err = %v", err)

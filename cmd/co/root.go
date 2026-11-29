@@ -43,6 +43,7 @@ func newRootCmd() (*cobra.Command, error) {
 	cmd.Flags().String("model", "", "model as provider/model-id")
 	cmd.Flags().String("resume", "", "resume a session id")
 	cmd.Flags().String("with", "", "start with one user message")
+	cmd.Flags().String("with-file", "", "start with one user message from a file")
 	cmd.Flags().Bool("no-history", false, "do not save the session transcript")
 	cmd.Flags().Bool("clear-scrollback", false, "erase the terminal scrollback before the TUI starts")
 	cmd.Flags().Int("max-tool-rounds", config.DefaultMaxToolRounds, "model calls that may include tools")
@@ -61,6 +62,9 @@ func newRootCmd() (*cobra.Command, error) {
 		return nil, err
 	}
 	if err := bindFlag(cmd.Flags(), "with"); err != nil {
+		return nil, err
+	}
+	if err := bindFlag(cmd.Flags(), "with-file"); err != nil {
 		return nil, err
 	}
 	if err := bindFlag(cmd.Flags(), "no-history"); err != nil {
@@ -268,7 +272,7 @@ func start(cmd *cobra.Command, modelOverride string) error {
 		return usageError(err)
 	}
 	if withChanged && !isTerminal(cmd.InOrStdin()) {
-		return usageError(fmt.Errorf("--with cannot be combined with piped stdin"))
+		return usageError(fmt.Errorf("startup prompt cannot be combined with piped stdin"))
 	}
 	if resumeID != "" {
 		if !validResumeID(resumeID) {
@@ -325,13 +329,34 @@ func validResumeID(id string) bool {
 }
 
 func startupPrompt(cmd *cobra.Command) (string, bool, error) {
-	flag := cmd.Flags().Lookup("with")
-	if flag == nil || !flag.Changed {
+	withFlag := cmd.Flags().Lookup("with")
+	fileFlag := cmd.Flags().Lookup("with-file")
+	withSet := withFlag != nil && withFlag.Changed
+	fileSet := fileFlag != nil && fileFlag.Changed
+	if withSet && fileSet {
+		return "", true, fmt.Errorf("--with and --with-file cannot be used together")
+	}
+	if withSet {
+		withPrompt := strings.TrimSpace(viper.GetString("with"))
+		if withPrompt == "" {
+			return "", true, fmt.Errorf("--with requires a non-empty prompt")
+		}
+		return withPrompt, true, nil
+	}
+	if !fileSet {
 		return "", false, nil
 	}
-	withPrompt := strings.TrimSpace(viper.GetString("with"))
+	path := strings.TrimSpace(viper.GetString("with-file"))
+	if path == "" {
+		return "", true, fmt.Errorf("--with-file requires a path")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", true, fmt.Errorf("reading --with-file: %w", err)
+	}
+	withPrompt := strings.TrimSpace(string(data))
 	if withPrompt == "" {
-		return "", true, fmt.Errorf("--with requires a non-empty prompt")
+		return "", true, fmt.Errorf("--with-file requires a non-empty prompt")
 	}
 	return withPrompt, true, nil
 }

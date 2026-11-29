@@ -993,6 +993,41 @@ func TestWithRejectsBlankPrompt(t *testing.T) {
 	}
 }
 
+func TestWithFileRejectsBlankPrompt(t *testing.T) {
+	prepare(t)
+	path := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(path, []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := startCLI(t, "", "--with-file", path)
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestWithAndWithFileConflict(t *testing.T) {
+	prepare(t)
+	path := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(path, []byte("from file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := startCLI(t, "", "--with", "from flag", "--with-file", path)
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "--with and --with-file cannot be used together") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
 func TestOllamaUsesTheRunningModel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevinjom/co/internal/agent"
@@ -180,6 +181,35 @@ func TestTurnAsksInTheTUI(t *testing.T) {
 	plain = ansi.Strip(got.renderTranscript())
 	if got.tab().state != statusDone || !strings.Contains(plain, "sqlite") || !strings.Contains(plain, "using sqlite") {
 		t.Fatalf("state %v transcript %q", got.tab().state, plain)
+	}
+}
+
+func TestAskQuestionWrapsWhileOpen(t *testing.T) {
+	question := "Does the @ file picker now filter to images, or show everything? Right now listProjectFiles returns every regular file in the tree."
+	m := openTestAsk(t, tools.Question{
+		Text:    question,
+		Options: []string{"show everything", "filter to images"},
+	})
+	view := m.askView()
+	plain := ansi.Strip(view)
+	if strings.Contains(plain, "…") {
+		t.Fatalf("question truncated: %q", plain)
+	}
+	collapsed := strings.Join(strings.Fields(plain), " ")
+	if !strings.Contains(collapsed, question) || !strings.Contains(collapsed, "show everything") {
+		t.Fatalf("ask %q", plain)
+	}
+	if strings.Count(plain, "\n") < 1 {
+		t.Fatalf("question stayed on one line: %q", plain)
+	}
+	width := m.usableWidth()
+	for _, line := range strings.Split(view, "\n") {
+		if w := lipgloss.Width(line); w > width {
+			t.Fatalf("line width %d", w)
+		}
+	}
+	if h := lipgloss.Height(m.View().Content); h != m.viewHeight() {
+		t.Fatalf("height %d", h)
 	}
 }
 

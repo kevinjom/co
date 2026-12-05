@@ -525,6 +525,44 @@ func TestBashCommandWrapsInTheTranscript(t *testing.T) {
 	}
 }
 
+func TestAskQuestionWrapsInTheTranscript(t *testing.T) {
+	m := newTestModel(t)
+	long := "Does the @ file picker now filter to images, or show everything? Right now listProjectFiles returns every regular file in the tree."
+	m.tab().blocks = []block{
+		{kind: blockTool, tool: "ask_user", detail: "Which database?", result: "sqlite", done: true},
+		{kind: blockTool, tool: "ask_user", detail: long, result: "show everything", done: true},
+	}
+	m.paint()
+
+	plain := ansi.Strip(m.renderTranscript())
+	if strings.Contains(plain, "…") {
+		t.Fatalf("question truncated: %q", plain)
+	}
+	if !strings.Contains(plain, "Ask  Which database?") {
+		t.Fatalf("short question changed shape: %q", plain)
+	}
+	collapsed := strings.Join(strings.Fields(plain), " ")
+	if !strings.Contains(collapsed, long) || !strings.Contains(collapsed, "show everything") {
+		t.Fatalf("transcript %q", plain)
+	}
+	width := m.contentWidth()
+	for _, line := range strings.Split(m.renderTranscript(), "\n") {
+		if w := lipgloss.Width(line); w > width {
+			t.Fatalf("line width %d", w)
+		}
+	}
+	lines := strings.Split(plain, "\n")
+	var questionLines int
+	for _, line := range lines {
+		if strings.Contains(line, "file picker") || strings.Contains(line, "listProjectFiles") || strings.Contains(line, "regular file") {
+			questionLines++
+		}
+	}
+	if questionLines < 2 {
+		t.Fatalf("long question stayed on one line: %q", plain)
+	}
+}
+
 func TestTranscriptKindsStayDistinct(t *testing.T) {
 	m := newTestModel(t)
 	m.tab().blocks = []block{

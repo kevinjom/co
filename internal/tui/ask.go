@@ -235,7 +235,8 @@ func (m *model) askView() string {
 		return ""
 	}
 	width := m.usableWidth()
-	rows := []string{m.theme.accent.Bold(true).Render(truncateAsk(ask.question.Text, width))}
+	question := strings.Join(strings.Fields(ask.question.Text), " ")
+	rows := []string{m.theme.accent.Bold(true).Render(wrapText(question, width))}
 	options := ask.question.Options
 	if len(options) == 0 {
 		return strings.Join(rows, "\n")

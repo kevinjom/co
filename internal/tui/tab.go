@@ -38,6 +38,11 @@ func statusMark(s sessionStatus) string {
 	}
 }
 
+// imageRefLabel names a pasted picture on screen.
+func imageRefLabel(ref string) string {
+	return "image " + ref
+}
+
 // tab is one open session and the turn the TUI is showing for it.
 type tab struct {
 	id            int

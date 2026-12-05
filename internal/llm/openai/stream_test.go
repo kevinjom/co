@@ -81,7 +81,7 @@ func TestChatStreamSendsDeltas(t *testing.T) {
 	msg, err := New(server.URL).ChatStream(
 		t.Context(),
 		"m",
-		[]llm.Message{{Role: "user", Content: "hi"}},
+		[]llm.Message{{Role: "user", Content: llm.Text("hi")}},
 		nil,
 		func(kind llm.StreamKind, delta string) {
 			if kind != llm.StreamContent {
@@ -96,8 +96,8 @@ func TestChatStreamSendsDeltas(t *testing.T) {
 	if !sawStream {
 		t.Fatal("request did not stream")
 	}
-	if strings.Join(deltas, "") != "hello" || msg.Content != "hello" {
-		t.Fatalf("deltas %q content %q", deltas, msg.Content)
+	if strings.Join(deltas, "") != "hello" || msg.Content.Text() != "hello" {
+		t.Fatalf("deltas %q content %q", deltas, msg.Content.Text())
 	}
 	if msg.Role != "assistant" {
 		t.Fatalf("role %q", msg.Role)
@@ -120,8 +120,8 @@ func TestChatStreamJoinsToolFragments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg.Content != "" {
-		t.Fatalf("content %q", msg.Content)
+	if msg.Content.Text() != "" {
+		t.Fatalf("content %q", msg.Content.Text())
 	}
 	if len(msg.ToolCalls) != 1 {
 		t.Fatalf("calls %+v", msg.ToolCalls)
@@ -184,8 +184,8 @@ func TestChatStreamRejectsMalformedChunk(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if msg.Content != "par" || strings.Join(deltas, "") != "par" {
-		t.Fatalf("content %q deltas %q", msg.Content, deltas)
+	if msg.Content.Text() != "par" || strings.Join(deltas, "") != "par" {
+		t.Fatalf("content %q deltas %q", msg.Content.Text(), deltas)
 	}
 	if len(msg.ToolCalls) != 0 {
 		t.Fatalf("tool calls %+v", msg.ToolCalls)
@@ -229,7 +229,7 @@ func TestChatStreamCancelKeepsPartialText(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
-	if msg.Content != "partial" || msg.Role != "assistant" {
+	if msg.Content.Text() != "partial" || msg.Role != "assistant" {
 		t.Fatalf("message %+v", msg)
 	}
 	if len(msg.ToolCalls) != 0 {
@@ -266,8 +266,8 @@ func TestChatStreamSeparatesReasoning(t *testing.T) {
 	if strings.Join(got, " ") != "r:Think r:ing c:Hi" {
 		t.Fatalf("chunks %q", got)
 	}
-	if msg.Content != "Hi" {
-		t.Fatalf("content %q", msg.Content)
+	if msg.Content.Text() != "Hi" {
+		t.Fatalf("content %q", msg.Content.Text())
 	}
 }
 
@@ -305,8 +305,8 @@ func TestChatStreamRetriesWhenThinkingUnsupported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg.Content != "ok" {
-		t.Fatalf("content %q", msg.Content)
+	if msg.Content.Text() != "ok" {
+		t.Fatalf("content %q", msg.Content.Text())
 	}
 	if len(efforts) != 2 || efforts[0] != "low" || efforts[1] != "" {
 		t.Fatalf("efforts %q", efforts)
@@ -377,8 +377,8 @@ func TestEndpointSendsKeyAndSkipsReasoning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sawReasoning || msg.Content != "hi" {
-		t.Fatalf("reasoning %v content %q", sawReasoning, msg.Content)
+	if sawReasoning || msg.Content.Text() != "hi" {
+		t.Fatalf("reasoning %v content %q", sawReasoning, msg.Content.Text())
 	}
 }
 
@@ -469,10 +469,10 @@ func TestChatStreamReplaysThoughtSignature(t *testing.T) {
 	}
 
 	_, err = client.ChatStream(t.Context(), "gemini-flash-latest", []llm.Message{
-		{Role: "user", Content: "look"},
+		{Role: "user", Content: llm.Text("look")},
 		msg,
-		{Role: "tool", Content: "files", ToolCallID: "call_1"},
-		{Role: "tool", Content: "hits", ToolCallID: "call_2"},
+		{Role: "tool", Content: llm.Text("files"), ToolCallID: "call_1"},
+		{Role: "tool", Content: llm.Text("hits"), ToolCallID: "call_2"},
 	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -539,7 +539,7 @@ func TestChatStreamRecordsUsage(t *testing.T) {
 	if !include {
 		t.Fatal("request did not ask for usage")
 	}
-	if msg.Content != "hi" || msg.Usage == nil || msg.Usage.Input != 12 || msg.Usage.Output != 3 {
+	if msg.Content.Text() != "hi" || msg.Usage == nil || msg.Usage.Input != 12 || msg.Usage.Output != 3 {
 		t.Fatalf("message %+v usage %+v", msg, msg.Usage)
 	}
 	raw, err := json.Marshal(msg)

@@ -161,7 +161,7 @@ func TestSessionKeepsAgentsmd(t *testing.T) {
 	session.SetCatalog(skill.Load(repo, t.TempDir()))
 	session.EnableLSP(idleLanguage{})
 
-	prompt := session.Messages()[0].Content
+	prompt := session.Messages()[0].Content.Text()
 	want := agentsmdBlock("run go test", agentsmdFile)
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt missing project instructions\n%s", prompt)

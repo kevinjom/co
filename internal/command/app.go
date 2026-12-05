@@ -104,6 +104,23 @@ func (a *App) Open(ctx context.Context, from *agent.Session) (*agent.Session, er
 	return a.attach(client, wire, resolved)
 }
 
+// ImageDir is the folder where a session's pasted pictures are stored, next to
+// its transcript. A nil session uses the first one. The result is empty when
+// that session has no transcript, so history is off.
+func (a *App) ImageDir(session *agent.Session) string {
+	if len(a.running) == 0 {
+		return ""
+	}
+	if session == nil {
+		session = a.running[0].session
+	}
+	index := a.indexOf(session)
+	if index < 0 || a.running[index].history == nil {
+		return ""
+	}
+	return a.running[index].history.SessionDir()
+}
+
 // Models lists configured provider/model-id values.
 func (a *App) Models(ctx context.Context) ([]string, error) {
 	return a.models.List(ctx)

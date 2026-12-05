@@ -80,7 +80,7 @@ func TestRestoredSessionIsNotRenamed(t *testing.T) {
 	chat := &titleChat{title: "Should not run"}
 	rec := &titleStore{}
 	session := NewSession(chat, "test-model", t.TempDir(), rec)
-	session.Restore([]llm.Message{{Role: "user", Content: "old"}})
+	session.Restore([]llm.Message{{Role: "user", Content: llm.Text("old")}})
 	if _, err := session.Turn(t.Context(), "next", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func (c *titleChat) ChatStream(
 	onChunk func(llm.StreamKind, string),
 ) (llm.Message, error) {
 	c.mu.Lock()
-	titleReq := len(messages) > 0 && strings.Contains(messages[0].Content, "Reply with a short title")
+	titleReq := len(messages) > 0 && strings.Contains(messages[0].Content.Text(), "Reply with a short title")
 	if titleReq {
 		c.titles++
 		err := c.titleErr
@@ -142,7 +142,7 @@ func (c *titleChat) ChatStream(
 		if err != nil {
 			return llm.Message{}, err
 		}
-		return llm.Message{Role: "assistant", Content: title}, nil
+		return llm.Message{Role: "assistant", Content: llm.Text(title)}, nil
 	}
 	c.turns++
 	hold := c.onTurn
@@ -153,7 +153,7 @@ func (c *titleChat) ChatStream(
 	if onChunk != nil {
 		onChunk(llm.StreamContent, "ok")
 	}
-	return llm.Message{Role: "assistant", Content: "ok"}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text("ok")}, nil
 }
 
 type titleStore struct {

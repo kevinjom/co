@@ -181,7 +181,7 @@ func (m *model) queueLimit() int {
 }
 
 func (m *model) helpLine() string {
-	text := "enter send  ·  ctrl+j newline  ·  drag copy  ·  wheel/pgup/pgdn scroll  ·  ctrl+c quit"
+	text := "enter send  ·  ctrl+j newline  ·  ctrl+v image  ·  drag copy  ·  wheel/pgup/pgdn scroll  ·  ctrl+c quit"
 	switch {
 	case m.filePickerArmed():
 		text = "up/down move  ·  tab insert  ·  enter insert  ·  esc close"
@@ -411,6 +411,8 @@ func (m *model) renderBlock(block block, width int) string {
 		out = renderInset(th.dim.Render(hang("· ", block.text, insetWidth(width))), width)
 	case blockSummary:
 		out = m.renderSummary(block.text, width)
+	case blockImage:
+		out = renderInset(th.dim.Render(hang("· 🖼 ", block.text, insetWidth(width))), width)
 	default:
 		panic(fmt.Sprintf("unknown block kind %d", block.kind))
 	}

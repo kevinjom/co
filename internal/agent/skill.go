@@ -3,6 +3,7 @@ package agent
 import (
 	"strings"
 
+	"github.com/kevinjom/co/internal/llm"
 	"github.com/kevinjom/co/internal/skill"
 )
 
@@ -40,7 +41,7 @@ func (s *Session) refreshPrompt() {
 	if s.catalog != nil {
 		listed = s.catalog.List()
 	}
-	s.messages[0].Content = systemPrompt(s.cwd, s.lsp, listed, s.tools.Search(), s.mcp, s.agentsmd)
+	s.messages[0].Content = llm.Text(systemPrompt(s.cwd, s.lsp, listed, s.tools.Search(), s.mcp, s.agentsmd))
 }
 
 // skillsNamed returns each skill mentioned as /name, in first-seen order.

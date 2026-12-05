@@ -20,7 +20,7 @@ func TestListReturnsNewestFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := newer.Record(llm.Message{Role: "user", Content: "new prompt"}, false); err != nil {
+	if err := newer.Record(llm.Message{Role: "user", Content: llm.Text("new prompt")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := newer.RecordModel("openrouter/qwen/qwen3-coder"); err != nil {
@@ -173,7 +173,7 @@ func TestListPrefersTheStoredTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "please fix the parser and add tests"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("please fix the parser and add tests")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.RecordTitle("Fix the parser"); err != nil {
@@ -196,7 +196,7 @@ func TestListPrefersTheStoredTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer loaded.Writer.Close()
-	if len(loaded.Messages) != 1 || loaded.Messages[0].Content != "please fix the parser and add tests" {
+	if len(loaded.Messages) != 1 || loaded.Messages[0].Content.Text() != "please fix the parser and add tests" {
 		t.Fatalf("messages %+v", loaded.Messages)
 	}
 }
@@ -239,10 +239,10 @@ func writeSession(t *testing.T, home, dir, model, prompt string) *Writer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: prompt}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text(prompt)}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "assistant", Content: "reply"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "assistant", Content: llm.Text("reply")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {

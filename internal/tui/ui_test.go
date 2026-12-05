@@ -362,7 +362,7 @@ func TestToolResultClipsAndStaysLiteral(t *testing.T) {
 func TestHistoryRestoresToolResult(t *testing.T) {
 	session := agent.NewSession(openai.New("http://127.0.0.1:1"), "test-model", t.TempDir(), nil)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "read it"},
+		{Role: "user", Content: llm.Text("read it")},
 		{
 			Role: "assistant",
 			ToolCalls: []llm.ToolCall{{
@@ -373,7 +373,7 @@ func TestHistoryRestoresToolResult(t *testing.T) {
 				},
 			}},
 		},
-		{Role: "tool", ToolCallID: "c1", Content: "exit: 0\nhi\nthere"},
+		{Role: "tool", ToolCallID: "c1", Content: llm.Text("exit: 0\nhi\nthere")},
 	})
 	blocks := historyBlocks(session)
 	var found block
@@ -609,7 +609,11 @@ type fakeDirector struct {
 	savedTheme   string
 	saveThemeErr error
 	skills       []skill.Skill
+	imageDir     string
 }
+
+// ImageDir returns the configured picture folder, or empty when unset.
+func (f *fakeDirector) ImageDir(*agent.Session) string { return f.imageDir }
 
 func (f *fakeDirector) Models(context.Context) ([]string, error) { return f.models, nil }
 func (f *fakeDirector) Select(_ context.Context, ref string, session *agent.Session) error {
@@ -843,8 +847,8 @@ func TestSlashListGroupsSkills(t *testing.T) {
 func TestStatsPrintsSessionCounts(t *testing.T) {
 	m := newTestModel(t)
 	m.tab().session.Restore([]llm.Message{
-		{Role: "user", Content: "hi"},
-		{Role: "assistant", Content: "hello", Usage: &llm.Usage{Input: 11, Output: 4}},
+		{Role: "user", Content: llm.Text("hi")},
+		{Role: "assistant", Content: llm.Text("hello"), Usage: &llm.Usage{Input: 11, Output: 4}},
 	})
 	m.input.SetValue("/stats")
 	updated, cmd := m.Update(press(tea.KeyEnter, 0))
@@ -1124,7 +1128,7 @@ func TestResumeRendersPriorTurns(t *testing.T) {
 	dir := t.TempDir()
 	session := agent.NewSession(openai.New("http://127.0.0.1:1"), "test-model", dir, nil)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "how many lines?"},
+		{Role: "user", Content: llm.Text("how many lines?")},
 		{Role: "assistant", ToolCalls: []llm.ToolCall{{
 			ID:   "call-1",
 			Type: "function",
@@ -1133,8 +1137,8 @@ func TestResumeRendersPriorTurns(t *testing.T) {
 				Arguments: llm.Arguments{"path": "."},
 			},
 		}}},
-		{Role: "tool", Content: "a.go", ToolCallID: "call-1"},
-		{Role: "assistant", Content: "There are 3 lines."},
+		{Role: "tool", Content: llm.Text("a.go"), ToolCallID: "call-1"},
+		{Role: "assistant", Content: llm.Text("There are 3 lines.")},
 	})
 	m := newModel(context.Background(), session, "test-model", dir, "")
 	m.width = 80
@@ -1485,7 +1489,7 @@ func TestNarrowTerminalHidesTheSessionPanel(t *testing.T) {
 
 func TestSessionTitleUpdatesThePanel(t *testing.T) {
 	m := newTestModel(t)
-	m.tab().session.Restore([]llm.Message{{Role: "user", Content: "how many lines are in this file?"}})
+	m.tab().session.Restore([]llm.Message{{Role: "user", Content: llm.Text("how many lines are in this file?")}})
 	cmd := m.watchTitle(m.tab())
 	if cmd == nil {
 		t.Fatal("expected a title watch")
@@ -1871,7 +1875,7 @@ func (f *floodChat) ChatStream(
 		b.WriteString("x")
 	}
 	close(f.done)
-	return llm.Message{Role: "assistant", Content: b.String()}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text(b.String())}, nil
 }
 
 type gateChat struct {
@@ -1894,7 +1898,7 @@ func (g *gateChat) ChatStream(
 	if onChunk != nil {
 		onChunk(llm.StreamContent, "lo")
 	}
-	return llm.Message{Role: "assistant", Content: "hello"}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text("hello")}, nil
 }
 
 func TestThemeSwitch(t *testing.T) {

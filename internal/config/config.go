@@ -21,7 +21,7 @@ const (
 	DefaultLogRetentionDays = 3
 	// DefaultMaxToolRounds is how many model calls may include tools when max-tool-rounds is unset.
 	// One more call is then made with no tools.
-	DefaultMaxToolRounds = 64
+	DefaultMaxToolRounds = 512
 	// DefaultSessionLimit is how many sessions `co session list` prints when limit is unset.
 	DefaultSessionLimit = 20
 	// DefaultTheme is the TUI palette when theme is unset.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -141,6 +142,23 @@ func (w *Writer) ID() string {
 	}
 	return w.id
 }
+
+// SessionDir is where a session's pasted pictures live, next to its transcript:
+// ~/.co/projects/<project>/sessions/<id>/images.
+// The project directory stays clean, so a picture is not a project file.
+func (w *Writer) SessionDir() string {
+	if w == nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(w.path), w.id, imageDirName)
+}
+
+// imageDirName is the folder of pasted pictures inside a session directory.
+const imageDirName = "images"
+
+// ImageRef matches a pasted picture name inside a message.
+// A reference is one bare file name, so it is one token.
+var ImageRef = regexp.MustCompile(`[0-9A-Za-z][0-9A-Za-z._-]*\.png`)
 
 // Persisted reports that the transcript file exists.
 // A writer that has not recorded anything yet is not persisted.

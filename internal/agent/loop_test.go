@@ -306,7 +306,7 @@ func TestTurnKeepsUserMessageOnModelError(t *testing.T) {
 	if len(session.messages) != 2 {
 		t.Fatalf("messages = %d, want system + user", len(session.messages))
 	}
-	if session.messages[1].Role != "user" || session.messages[1].Content != "hello" {
+	if session.messages[1].Role != "user" || session.messages[1].Content.Text() != "hello" {
 		t.Fatalf("user message = %+v", session.messages[1])
 	}
 }
@@ -341,7 +341,7 @@ func TestTurnKeepsPartialAnswerOnCancel(t *testing.T) {
 		t.Fatalf("answer %q", got)
 	}
 	last := session.messages[len(session.messages)-1]
-	if last.Role != "assistant" || last.Content != "partial" || len(last.ToolCalls) != 0 {
+	if last.Role != "assistant" || last.Content.Text() != "partial" || len(last.ToolCalls) != 0 {
 		t.Fatalf("last message %+v", last)
 	}
 }
@@ -379,7 +379,7 @@ func TestTurnReportsToolFailure(t *testing.T) {
 		t.Fatalf("done %+v", done)
 	}
 	toolMsg := session.messages[len(session.messages)-2]
-	if toolMsg.Role != "tool" || toolMsg.Content != done.Output {
+	if toolMsg.Role != "tool" || toolMsg.Content.Text() != done.Output {
 		t.Fatalf("tool message %+v", toolMsg)
 	}
 }
@@ -446,8 +446,8 @@ func TestTurnRecordsCompletedMessages(t *testing.T) {
 	if rec.msgs[2].ToolCallID != "call_list_dir" {
 		t.Fatalf("tool result %+v", rec.msgs[2])
 	}
-	if rec.msgs[3].Content != "two files" {
-		t.Fatalf("answer %q", rec.msgs[3].Content)
+	if rec.msgs[3].Content.Text() != "two files" {
+		t.Fatalf("answer %q", rec.msgs[3].Content.Text())
 	}
 }
 
@@ -511,7 +511,7 @@ func TestTurnRecordsInterruptedPartial(t *testing.T) {
 		t.Fatalf("user %+v interrupted %v", rec.msgs[0], rec.interrupted[0])
 	}
 	got := rec.msgs[1]
-	if !rec.interrupted[1] || got.Role != "assistant" || got.Content != "partial" || len(got.ToolCalls) != 0 {
+	if !rec.interrupted[1] || got.Role != "assistant" || got.Content.Text() != "partial" || len(got.ToolCalls) != 0 {
 		t.Fatalf("assistant %+v interrupted %v", got, rec.interrupted[1])
 	}
 }
@@ -541,8 +541,8 @@ func TestTurnStreamsReasoningSeparatelyFromAnswer(t *testing.T) {
 		t.Fatalf("events %q answer %q", got, answer)
 	}
 	last := session.messages[len(session.messages)-1]
-	if last.Content != "Hi" {
-		t.Fatalf("stored %q", last.Content)
+	if last.Content.Text() != "Hi" {
+		t.Fatalf("stored %q", last.Content.Text())
 	}
 }
 
@@ -561,7 +561,7 @@ func TestTurnKeepsReasoningWhenTheAnswerIsEmpty(t *testing.T) {
 		t.Fatalf("answer %q", answer)
 	}
 	last := session.messages[len(session.messages)-1]
-	if last.Role != "assistant" || last.Content != "the answer" || len(last.ToolCalls) != 0 {
+	if last.Role != "assistant" || last.Content.Text() != "the answer" || len(last.ToolCalls) != 0 {
 		t.Fatalf("stored %+v", last)
 	}
 }
@@ -610,7 +610,7 @@ func (s *scriptChat) ChatStream(
 	if onChunk != nil {
 		onChunk(llm.StreamContent, "ok")
 	}
-	return llm.Message{Role: "assistant", Content: "ok"}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text("ok")}, nil
 }
 
 func TestSetModelKeepsMessages(t *testing.T) {
@@ -637,7 +637,7 @@ func TestSetModelKeepsMessages(t *testing.T) {
 	if strings.Join(roles, ",") != "system,user,assistant,user" {
 		t.Fatalf("roles %v", roles)
 	}
-	if second.seen[0][1].Content != "hello" || second.seen[0][3].Content != "next" {
+	if second.seen[0][1].Content.Text() != "hello" || second.seen[0][3].Content.Text() != "next" {
 		t.Fatalf("messages %+v", second.seen[0])
 	}
 }
@@ -647,8 +647,8 @@ func TestRestoreIsSentOnTheNextTurn(t *testing.T) {
 	chat := &scriptChat{}
 	session := NewSession(chat, "test-model", t.TempDir(), rec)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "hello"},
-		{Role: "assistant", Content: "hi"},
+		{Role: "user", Content: llm.Text("hello")},
+		{Role: "assistant", Content: llm.Text("hi")},
 	})
 	if rec.calls != 0 {
 		t.Fatalf("restore recorded %d messages", rec.calls)
@@ -659,7 +659,7 @@ func TestRestoreIsSentOnTheNextTurn(t *testing.T) {
 	if len(chat.seen) != 1 || len(chat.seen[0]) != 4 {
 		t.Fatalf("history %+v", chat.seen)
 	}
-	if chat.seen[0][1].Content != "hello" || chat.seen[0][2].Content != "hi" || chat.seen[0][3].Content != "next" {
+	if chat.seen[0][1].Content.Text() != "hello" || chat.seen[0][2].Content.Text() != "hi" || chat.seen[0][3].Content.Text() != "next" {
 		t.Fatalf("messages %+v", chat.seen[0])
 	}
 	if rec.calls != 2 {
@@ -680,7 +680,7 @@ func TestReplySendsEveryLineOnce(t *testing.T) {
 	var users []string
 	for _, msg := range chat.seen[0] {
 		if msg.Role == "user" {
-			users = append(users, msg.Content)
+			users = append(users, msg.Content.Text())
 		}
 	}
 	if len(users) != 2 || users[0] != "look at the parser" || users[1] != "and the tests" {

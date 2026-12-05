@@ -1583,7 +1583,7 @@ func TestSessionListStaysInThisDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "other project"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("other project")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -1620,7 +1620,7 @@ func seedSessions(t *testing.T, n int) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := w.Record(llm.Message{Role: "user", Content: fmt.Sprintf("prompt %d", i)}, false); err != nil {
+		if err := w.Record(llm.Message{Role: "user", Content: llm.Text(fmt.Sprintf("prompt %d", i))}, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.Close(); err != nil {

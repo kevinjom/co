@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kevinjom/co/internal/llm"
 	"github.com/kevinjom/co/internal/skill"
 )
 
@@ -78,7 +79,7 @@ func searchInstruction(search string) string {
 
 // withSkills appends each skill block to the typed line the model should see.
 // The stored message keeps the typed line alone.
-func withSkills(content string, skills []skill.Skill) string {
+func withSkills(content llm.Content, skills []skill.Skill) llm.Content {
 	if len(skills) == 0 {
 		return content
 	}
@@ -86,7 +87,11 @@ func withSkills(content string, skills []skill.Skill) string {
 	for _, sk := range skills {
 		blocks = append(blocks, skillBlock(sk))
 	}
-	return content + "\n\n" + strings.Join(blocks, "\n\n")
+	joined := strings.Join(blocks, "\n\n")
+	if content.Plain() {
+		return llm.Content{Raw: content.Raw + "\n\n" + joined}
+	}
+	return content.WithText(joined)
 }
 
 func skillBlock(sk skill.Skill) string {

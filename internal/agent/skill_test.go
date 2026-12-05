@@ -42,11 +42,11 @@ func TestSession_SetCatalog(t *testing.T) {
 		if len(msgs) == 0 || msgs[0].Role != "system" {
 			t.Fatalf("expected system message, got %#v", msgs)
 		}
-		if !strings.Contains(msgs[0].Content, "grilling: Grill a plan.") {
-			t.Errorf("system prompt missing skill summary: %q", msgs[0].Content)
+		if !strings.Contains(msgs[0].Content.Text(), "grilling: Grill a plan.") {
+			t.Errorf("system prompt missing skill summary: %q", msgs[0].Content.Text())
 		}
-		if !strings.Contains(msgs[0].Content, "When a message names a skill as /name, follow that skill for that turn only.") {
-			t.Errorf("system prompt missing instruction: %q", msgs[0].Content)
+		if !strings.Contains(msgs[0].Content.Text(), "When a message names a skill as /name, follow that skill for that turn only.") {
+			t.Errorf("system prompt missing instruction: %q", msgs[0].Content.Text())
 		}
 	})
 
@@ -64,11 +64,11 @@ func TestSession_SetCatalog(t *testing.T) {
 		if len(msgs) == 0 || msgs[0].Role != "system" {
 			t.Fatalf("expected system message, got %#v", msgs)
 		}
-		if strings.Contains(msgs[0].Content, "grilling") {
-			t.Errorf("system prompt still contains cleared skill: %q", msgs[0].Content)
+		if strings.Contains(msgs[0].Content.Text(), "grilling") {
+			t.Errorf("system prompt still contains cleared skill: %q", msgs[0].Content.Text())
 		}
-		if strings.Contains(msgs[0].Content, "follow that skill for that turn only") {
-			t.Errorf("system prompt still contains skill instructions: %q", msgs[0].Content)
+		if strings.Contains(msgs[0].Content.Text(), "follow that skill for that turn only") {
+			t.Errorf("system prompt still contains skill instructions: %q", msgs[0].Content.Text())
 		}
 	})
 
@@ -460,14 +460,14 @@ func TestSkillAppliesToOneTurn(t *testing.T) {
 		t.Fatalf("second turn %#v", userSnapshot[1])
 	}
 	stored := session.Messages()
-	if stored[1].Content != typed {
-		t.Fatalf("user message %q", stored[1].Content)
+	if stored[1].Content.Text() != typed {
+		t.Fatalf("user message %q", stored[1].Content.Text())
 	}
-	if strings.Contains(stored[0].Content, "Ask one question.") {
-		t.Fatalf("system prompt kept the skill %q", stored[0].Content)
+	if strings.Contains(stored[0].Content.Text(), "Ask one question.") {
+		t.Fatalf("system prompt kept the skill %q", stored[0].Content.Text())
 	}
-	if strings.Contains(stored[1].Content, "Ask one question.") {
-		t.Fatalf("user message kept the skill %q", stored[1].Content)
+	if strings.Contains(stored[1].Content.Text(), "Ask one question.") {
+		t.Fatalf("user message kept the skill %q", stored[1].Content.Text())
 	}
 }
 
@@ -542,7 +542,7 @@ func TestTurnRecordsTheSkillBesideTheMessage(t *testing.T) {
 	if _, err := session.Turn(t.Context(), "/grilling fix the parser", nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.msgs) < 1 || rec.msgs[0].Content != "/grilling fix the parser" {
+	if len(rec.msgs) < 1 || rec.msgs[0].Content.Text() != "/grilling fix the parser" {
 		t.Fatalf("stored %+v", rec.msgs)
 	}
 	if len(rec.skills) != 1 {
@@ -595,8 +595,8 @@ func TestResumedSkillStaysOnTheUserMessage(t *testing.T) {
 	session := NewSession(openai.New(server.URL), "m", cwd, nil)
 	session.SetCatalog(cat)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "/grilling fix the parser"},
-		{Role: "assistant", Content: "What should the parser accept?"},
+		{Role: "user", Content: llm.Text("/grilling fix the parser")},
+		{Role: "assistant", Content: llm.Text("What should the parser accept?")},
 	})
 	session.BindSkills([][]skill.Skill{
 		{{
@@ -622,8 +622,8 @@ func TestResumedSkillStaysOnTheUserMessage(t *testing.T) {
 		t.Fatalf("sent %q system %q", gotSent, gotSystem)
 	}
 	stored := session.Messages()
-	if stored[1].Content != "/grilling fix the parser" {
-		t.Fatalf("user message %q", stored[1].Content)
+	if stored[1].Content.Text() != "/grilling fix the parser" {
+		t.Fatalf("user message %q", stored[1].Content.Text())
 	}
 }
 

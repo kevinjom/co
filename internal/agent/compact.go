@@ -51,7 +51,7 @@ func (s *Session) Compact(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := strings.TrimSpace(msg.Content)
+	text := strings.TrimSpace(msg.Content.Text())
 	if text == "" {
 		text = strings.TrimSpace(reasoning.String())
 	}
@@ -60,7 +60,7 @@ func (s *Session) Compact(ctx context.Context) (string, error) {
 	}
 	s.remember(llm.Message{
 		Role:    SummaryRole,
-		Content: text,
+		Content: llm.Text(text),
 		Usage:   msg.Usage,
 	}, false)
 	return text, nil
@@ -80,7 +80,7 @@ func (s *Session) compactRequest() ([]llm.Message, error) {
 	}
 	request := make([]llm.Message, len(wire)+1)
 	copy(request, wire)
-	request[len(wire)] = llm.Message{Role: "user", Content: compactInstruction}
+	request[len(wire)] = llm.Message{Role: "user", Content: llm.Text(compactInstruction)}
 	return request, nil
 }
 

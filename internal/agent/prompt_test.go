@@ -93,12 +93,12 @@ func TestNewSessionPromptUsesInstalledSearch(t *testing.T) {
 		t.Fatalf("grep offered=%t search=%s", offersGrep(session.defs), search)
 	}
 	instruction := searchInstruction(search)
-	prompt := session.Messages()[0].Content
+	prompt := session.Messages()[0].Content.Text()
 	if !strings.Contains(prompt, instruction) {
 		t.Fatalf("prompt %q", prompt)
 	}
 	session.EnableLSP(idleLanguage{})
-	after := session.Messages()[0].Content
+	after := session.Messages()[0].Content.Text()
 	want := "over " + search + " for definitions, references, and diagnostics."
 	if !strings.Contains(after, want) || !strings.Contains(after, instruction) {
 		t.Fatalf("prompt %q", after)
@@ -112,7 +112,7 @@ func TestSystemPromptAsksWhenBlocked(t *testing.T) {
 	t.Parallel()
 
 	session := NewSession(openai.New("http://127.0.0.1:1"), "m", t.TempDir(), nil)
-	prompt := session.Messages()[0].Content
+	prompt := session.Messages()[0].Content.Text()
 	for _, phrase := range []string{
 		"call ask_user",
 		"Ask one specific question.",
@@ -139,9 +139,9 @@ func TestEnableMCPMentionsTools(t *testing.T) {
 	t.Parallel()
 
 	session := NewSession(openai.New("http://127.0.0.1:1"), "m", t.TempDir(), nil)
-	before := session.Messages()[0].Content
+	before := session.Messages()[0].Content.Text()
 	session.EnableMCP(idleMCP{})
-	after := session.Messages()[0].Content
+	after := session.Messages()[0].Content.Text()
 	if strings.Contains(before, "mcp_search") {
 		t.Fatalf("prompt before enable %q", before)
 	}

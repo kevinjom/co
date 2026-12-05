@@ -8,7 +8,7 @@ import (
 // Message is one item in a chat history.
 type Message struct {
 	Role       string     `json:"role"`
-	Content    string     `json:"content"`
+	Content    Content    `json:"content"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	// Usage is the provider count for the request that produced this message.

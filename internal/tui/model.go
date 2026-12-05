@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,9 @@ import (
 
 const paintGap = time.Second / 30
 
+// maxImages caps the pictures in one message.
+const maxImages = 4
+
 type blockKind int
 
 const (
@@ -36,6 +40,7 @@ const (
 	blockNote
 	blockReasoning
 	blockSummary
+	blockImage
 )
 
 type block struct {
@@ -56,6 +61,14 @@ type eventMsg struct {
 }
 
 type paintMsg struct{}
+
+// imageAttachedMsg carries the picture read from the clipboard.
+type imageAttachedMsg struct {
+	mime string
+	data []byte
+	ref  string
+	err  error
+}
 
 type compactDoneMsg struct {
 	tabID   int
@@ -201,10 +214,10 @@ func historyBlocks(session *agent.Session) []block {
 	for _, msg := range session.Messages() {
 		switch msg.Role {
 		case "user":
-			blocks = append(blocks, block{kind: blockUser, text: msg.Content})
+			blocks = append(blocks, block{kind: blockUser, text: msg.Content.Text()})
 		case "assistant":
-			if strings.TrimSpace(msg.Content) != "" {
-				blocks = append(blocks, block{kind: blockAssistant, text: msg.Content})
+			if strings.TrimSpace(msg.Content.Text()) != "" {
+				blocks = append(blocks, block{kind: blockAssistant, text: msg.Content.Text()})
 			}
 			for _, call := range msg.ToolCalls {
 				blocks = append(blocks, block{
@@ -215,7 +228,7 @@ func historyBlocks(session *agent.Session) []block {
 				})
 			}
 		case agent.SummaryRole:
-			blocks = append(blocks, block{kind: blockSummary, text: msg.Content})
+			blocks = append(blocks, block{kind: blockSummary, text: msg.Content.Text()})
 		case "tool":
 			if msg.ToolCallID == "" {
 				continue
@@ -223,7 +236,7 @@ func historyBlocks(session *agent.Session) []block {
 			for i := range blocks {
 				if blocks[i].kind == blockTool && !blocks[i].done && blocks[i].toolID == msg.ToolCallID {
 					blocks[i].done = true
-					blocks[i].result = msg.Content
+					blocks[i].result = msg.Content.Text()
 					break
 				}
 			}
@@ -345,6 +358,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.paint()
 		}
 		return m, nil
+
+	case imageAttachedMsg:
+		return m.onImage(msg)
 
 	case turnDoneMsg:
 		return m.finishTurn(msg)
@@ -478,11 +494,64 @@ func (m *model) onChatKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.completeCommand()
 	}
 
+	// The composer binds ctrl+v to a text paste. The picture replaces it, so a
+	// terminal's own bracketed paste keeps the key for pasting text.
+	if msg.String() == "ctrl+v" {
+		return m.pasteImage()
+	}
+
 	m.stopComplete()
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	m.layout()
 	return m, tea.Batch(cmd, m.trackFiles())
+}
+
+// pasteImage reads a picture from the clipboard and writes it to the session
+// folder under ~/.co, never to the project directory.
+func (m *model) pasteImage() (tea.Model, tea.Cmd) {
+	if m.tab().busy {
+		m.addBlock(block{kind: blockNote, text: "wait for the turn to finish"})
+		return m, nil
+	}
+	if m.director == nil {
+		m.addBlock(block{kind: blockError, text: "images are unavailable"})
+		return m, nil
+	}
+	dir := m.director.ImageDir(m.session())
+	if dir == "" {
+		m.addBlock(block{kind: blockNote, text: "images need session history, which is off"})
+		return m, nil
+	}
+	if len(imageRefs(m.input.Value())) >= maxImages {
+		m.addBlock(block{kind: blockNote, text: "at most " + strconv.Itoa(maxImages) + " images per message"})
+		return m, nil
+	}
+	return m, func() tea.Msg {
+		mime, data, err := clipboardImage()
+		if err != nil {
+			return imageAttachedMsg{err: err}
+		}
+		ref, err := saveImage(dir, data)
+		if err != nil {
+			return imageAttachedMsg{err: err}
+		}
+		return imageAttachedMsg{mime: mime, data: data, ref: ref}
+	}
+}
+
+// onImage drops the saved picture name into the composer, on the last line.
+func (m *model) onImage(msg imageAttachedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.addBlock(block{kind: blockNote, text: msg.err.Error()})
+		m.layout()
+		return m, nil
+	}
+	value := insertImageRef(m.input.Value(), msg.ref)
+	setCaret(&m.input, value, caretAfterRef(value, msg.ref))
+	m.layout()
+	m.paint()
+	return m, nil
 }
 
 func (m *model) moveCommand(delta int) bool {
@@ -702,6 +771,8 @@ func (m *model) submit() tea.Cmd {
 	return m.startTurn(m.tab(), []string{text})
 }
 
+// startTurn runs one turn. A picture reference in the line becomes an image
+// part on that message, the same as an @ mention of a picture file.
 func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	if item == nil || item.session == nil || len(lines) == 0 {
 		return nil
@@ -715,6 +786,9 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	item.reasoningOpen = false
 	for _, line := range lines {
 		item.blocks = append(item.blocks, block{kind: blockUser, text: line})
+	}
+	for _, ref := range imageRefs(strings.Join(lines, "\n")) {
+		item.blocks = append(item.blocks, block{kind: blockImage, text: imageRefLabel(ref)})
 	}
 	if item.id == m.tab().id {
 		m.layout()
@@ -732,9 +806,14 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	item.pipe = pipe
 	session := item.session
 	session.SetAsker(m.asker(item, turn, pipe))
+	dir := ""
+	if m.director != nil {
+		dir = m.director.ImageDir(session)
+	}
 	go func() {
 		started := time.Now()
-		answer, err := session.Reply(ctx, sent, func(ev agent.Event) {
+		images := loadImages(dir, sent)
+		answer, err := session.ReplyContent(ctx, sent, images, func(ev agent.Event) {
 			pipe.push(eventMsg{tabID: tabID, id: turn, event: ev})
 		})
 		pipe.push(turnDoneMsg{

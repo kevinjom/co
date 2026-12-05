@@ -147,7 +147,7 @@ func FallbackTitle(text string) string {
 func firstUserText(messages []llm.Message) string {
 	for _, msg := range messages {
 		if msg.Role == "user" {
-			return msg.Content
+			return msg.Content.Text()
 		}
 	}
 	return ""

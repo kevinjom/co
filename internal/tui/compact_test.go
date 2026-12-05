@@ -17,8 +17,8 @@ func TestCompactKeepsEarlierTurns(t *testing.T) {
 	dir := t.TempDir()
 	session := agent.NewSession(chat, "test-model", dir, nil)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "how many files?"},
-		{Role: "assistant", Content: "Three."},
+		{Role: "user", Content: llm.Text("how many files?")},
+		{Role: "assistant", Content: llm.Text("Three.")},
 	})
 	m := newModel(context.Background(), session, "test-model", dir, "")
 	m.width = 80
@@ -43,7 +43,7 @@ func TestCompactKeepsEarlierTurns(t *testing.T) {
 		t.Fatal("command was sent as a chat turn")
 	}
 	msgs := got.session().Messages()
-	if len(msgs) != 4 || msgs[1].Content != "how many files?" || msgs[3].Role != agent.SummaryRole {
+	if len(msgs) != 4 || msgs[1].Content.Text() != "how many files?" || msgs[3].Role != agent.SummaryRole {
 		t.Fatalf("messages %+v", msgs)
 	}
 	if chat.calls != 1 {
@@ -102,9 +102,9 @@ func TestResumeRendersTheSummary(t *testing.T) {
 	dir := t.TempDir()
 	session := agent.NewSession(&summaryChat{}, "test-model", dir, nil)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "how many files?"},
-		{Role: "assistant", Content: "Three."},
-		{Role: agent.SummaryRole, Content: "The user asked how many files."},
+		{Role: "user", Content: llm.Text("how many files?")},
+		{Role: "assistant", Content: llm.Text("Three.")},
+		{Role: agent.SummaryRole, Content: llm.Text("The user asked how many files.")},
 	})
 	m := newModel(context.Background(), session, "test-model", dir, "")
 	m.width = 80
@@ -133,5 +133,5 @@ func (c *summaryChat) ChatStream(
 	_ func(llm.StreamKind, string),
 ) (llm.Message, error) {
 	c.calls++
-	return llm.Message{Role: "assistant", Content: c.text}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text(c.text)}, nil
 }

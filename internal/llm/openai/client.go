@@ -51,7 +51,7 @@ func NewEndpoint(baseURL, apiKey string, compat llm.Compat) *Client {
 
 type chatRequest struct {
 	Model           string         `json:"model"`
-	Messages        []llm.Message  `json:"messages"`
+	Messages        []wireMessage  `json:"messages"`
 	Tools           []llm.Tool     `json:"tools,omitempty"`
 	Stream          bool           `json:"stream"`
 	StreamOptions   *streamOptions `json:"stream_options,omitempty"`
@@ -110,9 +110,9 @@ func (c *Client) List(ctx context.Context) ([]string, error) {
 }
 
 func (m apiMessage) message() llm.Message {
-	content := ""
+	content := llm.Content{}
 	if m.Content != nil {
-		content = *m.Content
+		content = llm.Content{Raw: *m.Content}
 	}
 	msg := llm.Message{
 		Role:      m.Role,

@@ -32,7 +32,7 @@ func (idleLanguage) Diagnostics(context.Context, string) (string, error) {
 
 func TestEnableLSPMentionsTools(t *testing.T) {
 	session := NewSession(openai.New("http://127.0.0.1:1"), "m", t.TempDir(), nil)
-	before := session.Messages()[0].Content
+	before := session.Messages()[0].Content.Text()
 	mentionsRead := strings.Contains(before, "read that file with read_file")
 	mentionsScope := strings.Contains(before, "do the work there")
 	mentionsConfirm := strings.Contains(before, "Do not read the file again")
@@ -45,7 +45,7 @@ func TestEnableLSPMentionsTools(t *testing.T) {
 		t.Fatalf("prompt %q", before)
 	}
 	session.EnableLSP(idleLanguage{})
-	after := session.Messages()[0].Content
+	after := session.Messages()[0].Content.Text()
 	over := "over " + session.tools.Search() + " for definitions, references, and diagnostics."
 	if after == before || !strings.Contains(after, "lsp_definition") || !strings.Contains(after, "lsp_symbols or lsp_diagnostics") || !strings.Contains(after, over) {
 		t.Fatalf("prompt %q", after)

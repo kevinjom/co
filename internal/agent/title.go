@@ -133,13 +133,13 @@ func chatTitle(client llm.Chatter, model, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), titleTimeout)
 	defer cancel()
 	msg, err := client.ChatStream(ctx, model, []llm.Message{
-		{Role: "system", Content: titleSystem},
-		{Role: "user", Content: clipRunes(prompt, titleRunes)},
+		{Role: "system", Content: llm.Text(titleSystem)},
+		{Role: "user", Content: llm.Text(clipRunes(prompt, titleRunes))},
 	}, nil, nil)
 	if err != nil {
 		return "", err
 	}
-	return cleanTitle(msg.Content), nil
+	return cleanTitle(msg.Content.Text()), nil
 }
 
 func cleanTitle(raw string) string {

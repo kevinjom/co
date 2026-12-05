@@ -25,7 +25,7 @@ func TestTurnStoresProviderUsage(t *testing.T) {
 func TestStatsCountsTheWholeSession(t *testing.T) {
 	session := NewSession(&usageChat{}, "m", t.TempDir(), nil)
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "look"},
+		{Role: "user", Content: llm.Text("look")},
 		{
 			Role: "assistant",
 			ToolCalls: []llm.ToolCall{{
@@ -34,10 +34,10 @@ func TestStatsCountsTheWholeSession(t *testing.T) {
 			}},
 			Usage: &llm.Usage{Input: 20, Output: 5},
 		},
-		{Role: "tool", ToolCallID: "c1", Content: "files"},
-		{Role: "assistant", Content: "done", Usage: &llm.Usage{Input: 30, Output: 2}},
-		{Role: "user", Content: "more"},
-		{Role: "assistant", Content: "ok"},
+		{Role: "tool", ToolCallID: "c1", Content: llm.Text("files")},
+		{Role: "assistant", Content: llm.Text("done"), Usage: &llm.Usage{Input: 30, Output: 2}},
+		{Role: "user", Content: llm.Text("more")},
+		{Role: "assistant", Content: llm.Text("ok")},
 	})
 
 	const want = "user turns: 2\nassistant answers: 2\ntool calls: 1\ntokens: 50 in, 7 out (incomplete)\ncontext: unknown"
@@ -52,8 +52,8 @@ func TestStatsWithoutUsage(t *testing.T) {
 		t.Fatalf("empty\n%s", got)
 	}
 	session.Restore([]llm.Message{
-		{Role: "user", Content: "hi"},
-		{Role: "assistant", Content: "hello"},
+		{Role: "user", Content: llm.Text("hi")},
+		{Role: "assistant", Content: llm.Text("hello")},
 	})
 	const want = "user turns: 1\nassistant answers: 1\ntool calls: 0\ntokens: unknown\ncontext: unknown"
 	if got := session.Stats().Text(); got != want {
@@ -77,5 +77,5 @@ func (c *usageChat) ChatStream(
 	if onChunk != nil {
 		onChunk(llm.StreamContent, "ok")
 	}
-	return llm.Message{Role: "assistant", Content: "ok", Usage: c.usage}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text("ok"), Usage: c.usage}, nil
 }

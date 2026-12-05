@@ -449,9 +449,12 @@ const toolResultLines = 8
 func renderTool(block block, width int, th theme) string {
 	inner := insetWidth(width)
 	parts := []string{}
-	if block.tool == "bash" {
+	switch block.tool {
+	case "bash":
 		parts = append(parts, renderBashLines(block, inner, th)...)
-	} else {
+	case "ask_user":
+		parts = append(parts, renderAskLine(block, inner, th))
+	default:
 		parts = append(parts, toolLine(block, th))
 	}
 	if block.done {
@@ -460,6 +463,39 @@ func renderTool(block block, width int, th theme) string {
 		}
 	}
 	return renderInset(clampWidth(strings.Join(parts, "\n"), inner), width)
+}
+
+// renderAskLine wraps the question. Other tool details are short labels
+// and stay on one line; a question is a sentence.
+func renderAskLine(block block, width int, th theme) string {
+	question := strings.TrimSpace(block.detail)
+	head := block
+	head.detail = ""
+	prefix := toolLine(head, th)
+	if question == "" {
+		return prefix
+	}
+	ink := th.dim
+	if block.failed {
+		ink = th.bad
+	}
+	prefix += "  "
+	prefixWidth := lipgloss.Width(prefix)
+	bodyWidth := width - prefixWidth
+	if bodyWidth < 1 {
+		bodyWidth = 1
+	}
+	lines := strings.Split(wrapText(question, bodyWidth), "\n")
+	pad := strings.Repeat(" ", prefixWidth)
+	for i := range lines {
+		body := ink.Render(lines[i])
+		if i == 0 {
+			lines[i] = prefix + body
+			continue
+		}
+		lines[i] = pad + body
+	}
+	return strings.Join(lines, "\n")
 }
 
 func renderBashLines(block block, width int, th theme) []string {

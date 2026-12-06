@@ -27,8 +27,8 @@ func TestRecordShape(t *testing.T) {
 		t.Fatalf("file created before Record: %v", err)
 	}
 
-	user := llm.Message{Role: "user", Content: "hi"}
-	assistant := llm.Message{Role: "assistant", Content: "partial"}
+	user := llm.Message{Role: "user", Content: llm.Text("hi")}
+	assistant := llm.Message{Role: "assistant", Content: llm.Text("partial")}
 	if err := w.Record(user, false); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestRecordShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &first); err != nil {
 		t.Fatal(err)
 	}
-	if first.Interrupted || first.Message.Role != "user" || first.Message.Content != "hi" {
+	if first.Interrupted || first.Message.Role != "user" || first.Message.Content.Text() != "hi" {
 		t.Fatalf("user %+v", first)
 	}
 	var second struct {
@@ -120,7 +120,7 @@ func TestRecordShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[2]), &second); err != nil {
 		t.Fatal(err)
 	}
-	if !second.Interrupted || second.Message.Content != "partial" || len(second.Message.ToolCalls) != 0 {
+	if !second.Interrupted || second.Message.Content.Text() != "partial" || len(second.Message.ToolCalls) != 0 {
 		t.Fatalf("assistant %+v", second)
 	}
 }
@@ -185,7 +185,7 @@ func TestRecordFailsWhenParentIsAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = w.Record(llm.Message{Role: "user", Content: "hi"}, false)
+	err = w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false)
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -197,7 +197,7 @@ func TestRecordModelLeavesHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.RecordModel("openrouter/qwen/qwen3-coder"); err != nil {
@@ -253,7 +253,7 @@ func TestResumeAppendsWithoutRewritingTheHeader(t *testing.T) {
 			},
 		}},
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Record(call, false); err != nil {
@@ -283,7 +283,7 @@ func TestResumeAppendsWithoutRewritingTheHeader(t *testing.T) {
 	if path != "." {
 		t.Fatalf("path %q", path)
 	}
-	if err := loaded.Writer.Record(llm.Message{Role: "user", Content: "next"}, false); err != nil {
+	if err := loaded.Writer.Record(llm.Message{Role: "user", Content: llm.Text("next")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := loaded.Writer.Close(); err != nil {
@@ -310,15 +310,13 @@ func TestResumeAppendsWithoutRewritingTheHeader(t *testing.T) {
 		t.Fatalf("headers = %d", headers)
 	}
 	var last struct {
-		Seq     int `json:"seq"`
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
+		Seq     int         `json:"seq"`
+		Message llm.Message `json:"message"`
 	}
 	if err := json.Unmarshal([]byte(lines[4]), &last); err != nil {
 		t.Fatal(err)
 	}
-	if last.Seq != 4 || last.Message.Content != "next" {
+	if last.Seq != 4 || last.Message.Content.Text() != "next" {
 		t.Fatalf("last %+v", last)
 	}
 }
@@ -330,7 +328,7 @@ func TestResumeDropsATornTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -351,7 +349,7 @@ func TestResumeDropsATornTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := loaded.Writer.Record(llm.Message{Role: "user", Content: "next"}, false); err != nil {
+	if err := loaded.Writer.Record(llm.Message{Role: "user", Content: llm.Text("next")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := loaded.Writer.Close(); err != nil {
@@ -377,10 +375,10 @@ func TestResumeLeavesACorruptLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "assistant", Content: "ok"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "assistant", Content: llm.Text("ok")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -411,7 +409,7 @@ func TestResumeLatestUsesTheNewestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := older.Record(llm.Message{Role: "user", Content: "old"}, false); err != nil {
+	if err := older.Record(llm.Message{Role: "user", Content: llm.Text("old")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := older.Close(); err != nil {
@@ -421,7 +419,7 @@ func TestResumeLatestUsesTheNewestFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := newer.Record(llm.Message{Role: "user", Content: "new"}, false); err != nil {
+	if err := newer.Record(llm.Message{Role: "user", Content: llm.Text("new")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := newer.Close(); err != nil {
@@ -443,7 +441,7 @@ func TestResumeLatestUsesTheNewestFile(t *testing.T) {
 	if loaded.Writer.ID() != newer.ID() {
 		t.Fatalf("id %s want %s", loaded.Writer.ID(), newer.ID())
 	}
-	if len(loaded.Messages) != 1 || loaded.Messages[0].Content != "new" {
+	if len(loaded.Messages) != 1 || loaded.Messages[0].Content.Text() != "new" {
 		t.Fatalf("messages %+v", loaded.Messages)
 	}
 }
@@ -471,7 +469,7 @@ func TestResumeRejectsADifferentDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -507,13 +505,13 @@ func TestResumeAttachesSkillToItsMessage(t *testing.T) {
 	}
 	const typed = "/grilling fix the parser"
 	const body = "---\nname: grilling\ndescription: Grill a plan.\n---\nAsk one question.\n"
-	if err := w.Record(llm.Message{Role: "user", Content: typed}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text(typed)}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.RecordSkillUse("grilling", ".agents/skills/grilling", body); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "assistant", Content: "What should the parser accept?"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "assistant", Content: llm.Text("What should the parser accept?")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -525,7 +523,7 @@ func TestResumeAttachesSkillToItsMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = loaded.Writer.Close() })
-	if len(loaded.Messages) != 2 || loaded.Messages[0].Content != typed {
+	if len(loaded.Messages) != 2 || loaded.Messages[0].Content.Text() != typed {
 		t.Fatalf("messages %+v", loaded.Messages)
 	}
 	if len(loaded.Skills) != 0 {
@@ -578,7 +576,7 @@ func TestResumeRejectsASkillWithoutItsMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -639,12 +637,12 @@ func TestResumeRestoresUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "hi"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Record(llm.Message{
 		Role:    "assistant",
-		Content: "hello",
+		Content: llm.Text("hello"),
 		Usage:   &llm.Usage{Input: 12, Output: 3},
 	}, false); err != nil {
 		t.Fatal(err)
@@ -672,6 +670,28 @@ func TestResumeRestoresUsage(t *testing.T) {
 	got := loaded.Messages[1].Usage
 	if got == nil || got.Input != 12 || got.Output != 3 {
 		t.Fatalf("usage %+v", got)
+	}
+}
+
+func TestSessionDirSitsBesideTheTranscript(t *testing.T) {
+	home := t.TempDir()
+	dir := t.TempDir()
+	w, err := Open(home, dir, "test-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
+		t.Fatal(err)
+	}
+	got := w.SessionDir()
+	parent := filepath.Dir(filepath.Dir(got))
+	want := filepath.Join(home, ".co", "projects", strings.ReplaceAll(dir, string(os.PathSeparator), "-"), "sessions")
+	if parent != want {
+		t.Fatalf("session dir %q, want it under %q", got, want)
+	}
+	if filepath.Base(got) != imageDirName || filepath.Base(filepath.Dir(got)) != w.ID() {
+		t.Fatalf("session dir %q is not %s of session %q", got, imageDirName, w.ID())
 	}
 }
 

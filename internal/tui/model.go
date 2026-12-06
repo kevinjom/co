@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,9 @@ import (
 
 const paintGap = time.Second / 30
 
+// maxImages caps the pictures in one message.
+const maxImages = 4
+
 type blockKind int
 
 const (
@@ -36,6 +40,7 @@ const (
 	blockNote
 	blockReasoning
 	blockSummary
+	blockImage
 )
 
 type block struct {
@@ -56,6 +61,18 @@ type eventMsg struct {
 }
 
 type paintMsg struct{}
+
+// imageAttachedMsg carries the picture read from the clipboard.
+// tabID and gen name the composer the paste started in. The name is dropped
+// when that composer has since been cleared or replaced.
+type imageAttachedMsg struct {
+	tabID int
+	gen   int
+	mime  string
+	data  []byte
+	ref   string
+	err   error
+}
 
 type compactDoneMsg struct {
 	tabID   int
@@ -201,10 +218,10 @@ func historyBlocks(session *agent.Session) []block {
 	for _, msg := range session.Messages() {
 		switch msg.Role {
 		case "user":
-			blocks = append(blocks, block{kind: blockUser, text: msg.Content})
+			blocks = append(blocks, block{kind: blockUser, text: msg.Content.Text()})
 		case "assistant":
-			if strings.TrimSpace(msg.Content) != "" {
-				blocks = append(blocks, block{kind: blockAssistant, text: msg.Content})
+			if strings.TrimSpace(msg.Content.Text()) != "" {
+				blocks = append(blocks, block{kind: blockAssistant, text: msg.Content.Text()})
 			}
 			for _, call := range msg.ToolCalls {
 				blocks = append(blocks, block{
@@ -215,7 +232,7 @@ func historyBlocks(session *agent.Session) []block {
 				})
 			}
 		case agent.SummaryRole:
-			blocks = append(blocks, block{kind: blockSummary, text: msg.Content})
+			blocks = append(blocks, block{kind: blockSummary, text: msg.Content.Text()})
 		case "tool":
 			if msg.ToolCallID == "" {
 				continue
@@ -223,7 +240,7 @@ func historyBlocks(session *agent.Session) []block {
 			for i := range blocks {
 				if blocks[i].kind == blockTool && !blocks[i].done && blocks[i].toolID == msg.ToolCallID {
 					blocks[i].done = true
-					blocks[i].result = msg.Content
+					blocks[i].result = msg.Content.Text()
 					break
 				}
 			}
@@ -346,6 +363,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case imageAttachedMsg:
+		return m.onImage(msg)
+
 	case turnDoneMsg:
 		return m.finishTurn(msg)
 
@@ -395,7 +415,7 @@ func (m *model) onChatKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		// A draft in the box is cleared first. The turn stops only when the box is empty.
 		if m.tab().busy && strings.TrimSpace(m.input.Value()) != "" {
-			m.input.Reset()
+			m.clearComposer()
 			m.stopComplete()
 			m.layout()
 			return m, nil
@@ -420,7 +440,7 @@ func (m *model) onChatKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.session() == nil {
-			m.input.Reset()
+			m.clearComposer()
 			m.stopComplete()
 			return m, m.returnToModels()
 		}
@@ -478,11 +498,112 @@ func (m *model) onChatKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.completeCommand()
 	}
 
+	// The composer binds ctrl+v to a text paste. The picture replaces it, so a
+	// terminal's own bracketed paste keeps the key for pasting text.
+	if msg.String() == "ctrl+v" {
+		return m.pasteImage()
+	}
+
 	m.stopComplete()
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
 	m.layout()
 	return m, tea.Batch(cmd, m.trackFiles())
+}
+
+// pasteImage reads a picture from the clipboard and writes it to the session
+// folder under ~/.co, never to the project directory.
+func (m *model) pasteImage() (tea.Model, tea.Cmd) {
+	if m.tab().busy {
+		m.addBlock(block{kind: blockNote, text: "wait for the turn to finish"})
+		return m, nil
+	}
+	if m.director == nil {
+		m.addBlock(block{kind: blockError, text: "images are unavailable"})
+		return m, nil
+	}
+	dir := m.director.ImageDir(m.session())
+	if dir == "" {
+		m.addBlock(block{kind: blockNote, text: "images need session history, which is off"})
+		return m, nil
+	}
+	item := m.tab()
+	if item.pendingPaste+len(imageRefsIn(dir, m.cwd, m.input.Value())) >= maxImages {
+		m.addBlock(block{kind: blockNote, text: "at most " + strconv.Itoa(maxImages) + " images per message"})
+		return m, nil
+	}
+	item.pendingPaste++
+	tabID := item.id
+	gen := item.draftGen
+	return m, func() tea.Msg {
+		msg := imageAttachedMsg{tabID: tabID, gen: gen}
+		mime, data, err := clipboardImage()
+		if err != nil {
+			msg.err = err
+			return msg
+		}
+		ref, err := saveImage(dir, data)
+		if err != nil {
+			msg.err = err
+			return msg
+		}
+		msg.mime = mime
+		msg.data = data
+		msg.ref = ref
+		return msg
+	}
+}
+
+// clearComposer discards the focused session's draft.
+// A picture still being read is dropped instead of landing in the next draft.
+func (m *model) clearComposer() {
+	item := m.tab()
+	item.draftGen++
+	item.sendAfterPaste = false
+	item.draft = ""
+	m.input.Reset()
+}
+
+// onImage drops the saved picture name into the composer that asked for it.
+func (m *model) onImage(msg imageAttachedMsg) (tea.Model, tea.Cmd) {
+	item := m.tabByID(msg.tabID)
+	if item == nil {
+		return m, nil
+	}
+	if item.pendingPaste > 0 {
+		item.pendingPaste--
+	}
+	if msg.err != nil {
+		item.blocks = append(item.blocks, block{kind: blockNote, text: msg.err.Error()})
+		if item.id == m.tab().id {
+			m.layout()
+		}
+		return m, m.finishPaste(item)
+	}
+	if msg.gen != item.draftGen {
+		return m, m.finishPaste(item)
+	}
+	if item.id == m.tab().id {
+		value := insertImageRef(m.input.Value(), msg.ref)
+		setCaret(&m.input, value, caretAfterRef(value, msg.ref))
+		m.layout()
+		m.paint()
+	} else {
+		item.draft = insertImageRef(item.draft, msg.ref)
+	}
+	return m, m.finishPaste(item)
+}
+
+// finishPaste sends a turn that was waiting on the clipboard.
+func (m *model) finishPaste(item *tab) tea.Cmd {
+	if item == nil || !item.sendAfterPaste || item.pendingPaste > 0 {
+		return nil
+	}
+	item.sendAfterPaste = false
+	if item.id != m.tab().id {
+		return m.sendDraft(item)
+	}
+	return m.submit()
 }
 
 func (m *model) moveCommand(delta int) bool {
@@ -628,37 +749,37 @@ func (m *model) submit() tea.Cmd {
 		_, cmd := m.quit()
 		return cmd
 	case command.KindModels:
-		m.input.Reset()
+		m.clearComposer()
 		if parsed.Arg == "" {
 			return m.openPicker()
 		}
 		return m.selectModel(parsed.Arg, false)
 	case command.KindConnect:
-		m.input.Reset()
+		m.clearComposer()
 		if parsed.Arg == "" {
 			return m.openProviders()
 		}
 		return m.beginConnect(parsed.Arg)
 	case command.KindNew:
-		m.input.Reset()
+		m.clearComposer()
 		return m.openSession()
 	case command.KindSessions:
-		m.input.Reset()
+		m.clearComposer()
 		return m.openSessions()
 	case command.KindTheme:
-		m.input.Reset()
+		m.clearComposer()
 		if parsed.Arg == "" {
 			return m.openThemes()
 		}
 		return m.useTheme(parsed.Arg)
 	case command.KindSkill:
-		m.input.Reset()
+		m.clearComposer()
 		if parsed.Arg == "" {
 			return m.openSkills()
 		}
 		return m.insertSkillName(parsed.Arg)
 	case command.KindStats:
-		m.input.Reset()
+		m.clearComposer()
 		if m.session() == nil {
 			m.addBlock(block{kind: blockError, text: "select a model with /models"})
 			return nil
@@ -666,7 +787,7 @@ func (m *model) submit() tea.Cmd {
 		m.addBlock(block{kind: blockNote, text: m.session().Stats().Text()})
 		return nil
 	case command.KindCompact:
-		m.input.Reset()
+		m.clearComposer()
 		if m.session() == nil {
 			m.addBlock(block{kind: blockError, text: "select a model with /models"})
 			return nil
@@ -677,7 +798,7 @@ func (m *model) submit() tea.Cmd {
 		}
 		return m.startCompact(m.tab())
 	case command.KindError:
-		m.input.Reset()
+		m.clearComposer()
 		m.addBlock(block{kind: blockError, text: parsed.Err.Error()})
 		return nil
 	case command.KindChat:
@@ -686,22 +807,47 @@ func (m *model) submit() tea.Cmd {
 	}
 
 	if m.session() == nil {
-		m.input.Reset()
+		m.clearComposer()
 		m.addBlock(block{kind: blockError, text: "select a model with /models"})
+		return nil
+	}
+
+	if m.tab().pendingPaste > 0 {
+		m.tab().sendAfterPaste = true
 		return nil
 	}
 
 	if m.tab().busy {
 		m.tab().queue = append(m.tab().queue, text)
-		m.input.Reset()
+		m.clearComposer()
 		m.layout()
 		return nil
 	}
 
-	m.input.Reset()
+	m.clearComposer()
 	return m.startTurn(m.tab(), []string{text})
 }
 
+// sendDraft starts the chat line stored on a session that is not on screen.
+func (m *model) sendDraft(item *tab) tea.Cmd {
+	if item == nil {
+		return nil
+	}
+	text := strings.TrimSpace(item.draft)
+	item.draft = ""
+	item.draftGen++
+	if text == "" || item.session == nil {
+		return nil
+	}
+	if item.busy {
+		item.queue = append(item.queue, text)
+		return nil
+	}
+	return m.startTurn(item, []string{text})
+}
+
+// startTurn runs one turn. A picture reference in the line becomes an image
+// part on that message, the same as an @ mention of a picture file.
 func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	if item == nil || item.session == nil || len(lines) == 0 {
 		return nil
@@ -713,8 +859,17 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	item.answered = false
 	item.answerOpen = false
 	item.reasoningOpen = false
+	session := item.session
+	dir := ""
+	if m.director != nil {
+		dir = m.director.ImageDir(session)
+	}
+	root := m.cwd
 	for _, line := range lines {
 		item.blocks = append(item.blocks, block{kind: blockUser, text: line})
+	}
+	for _, ref := range imageRefsIn(dir, root, strings.Join(lines, "\n")) {
+		item.blocks = append(item.blocks, block{kind: blockImage, text: imageRefLabel(ref)})
 	}
 	if item.id == m.tab().id {
 		m.layout()
@@ -730,11 +885,11 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	sent := append([]string{}, lines...)
 	pipe := newTurnPipe()
 	item.pipe = pipe
-	session := item.session
 	session.SetAsker(m.asker(item, turn, pipe))
 	go func() {
 		started := time.Now()
-		answer, err := session.Reply(ctx, sent, func(ev agent.Event) {
+		images := loadImages(dir, root, sent)
+		answer, err := session.ReplyContent(ctx, sent, images, func(ev agent.Event) {
 			pipe.push(eventMsg{tabID: tabID, id: turn, event: ev})
 		})
 		pipe.push(turnDoneMsg{

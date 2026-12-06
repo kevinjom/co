@@ -83,7 +83,7 @@ providers:
 		t.Fatalf("opened from second: wire %q ref %q", fourth.Model(), app.Model(fourth))
 	}
 
-	msg := llm.Message{Role: "user", Content: "hello"}
+	msg := llm.Message{Role: "user", Content: llm.Text("hello")}
 	h0 := app.running[0].history
 	h1 := app.running[1].history
 	if err := h0.Record(msg, false); err != nil {
@@ -159,9 +159,67 @@ providers:
 	if err := app.Resume(ctx, id, ""); err != nil {
 		t.Fatal(err)
 	}
-	prompt := app.Session().Messages()[0].Content
+	prompt := app.Session().Messages()[0].Content.Text()
 	if strings.Contains(prompt, "Ask one question.") {
 		t.Fatalf("resumed prompt kept the skill %q", prompt)
 	}
 	app.Close()
+}
+
+// TestImageDirIsTheSessionFolderUnderHome covers the picture location: a pasted
+// picture belongs to the session under ~/.co, not to the project directory.
+func TestImageDirIsTheSessionFolderUnderHome(t *testing.T) {
+	home := t.TempDir()
+	cwd := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".co"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settings := "model: ollama/alpha\n"
+	models := `
+providers:
+  ollama:
+    base_url: http://127.0.0.1:11434
+    auth: none
+    models:
+      - alpha
+`
+	if err := os.WriteFile(provider.HomeConfig(home), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(provider.HomeModels(home), []byte(models), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := provider.Load(provider.LoadOptions{Home: home, ProjectDir: cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := New(cat, home, cwd, false, 0)
+	defer app.Close()
+	ctx := context.Background()
+	if got := app.ImageDir(nil); got != "" {
+		t.Fatalf("image dir before a session: %q", got)
+	}
+	if err := app.Activate(ctx, "ollama/alpha"); err != nil {
+		t.Fatal(err)
+	}
+	session := app.Session()
+	got := app.ImageDir(session)
+	if got == "" || !strings.HasPrefix(got, filepath.Join(home, ".co", "projects")) {
+		t.Fatalf("image dir %q", got)
+	}
+	if !strings.Contains(got, app.running[0].history.ID()) || !strings.HasSuffix(got, "images") {
+		t.Fatalf("image dir %q is not the session images folder", got)
+	}
+	if !strings.HasPrefix(app.ImageDir(nil), filepath.Join(home, ".co", "projects")) {
+		t.Fatalf("nil session image dir %q", app.ImageDir(nil))
+	}
+
+	off := New(cat, home, cwd, true, 0)
+	defer off.Close()
+	if err := off.Activate(ctx, "ollama/alpha"); err != nil {
+		t.Fatal(err)
+	}
+	if got := off.ImageDir(off.Session()); got != "" {
+		t.Fatalf("history off still stored pictures in %q", got)
+	}
 }

@@ -38,6 +38,11 @@ func statusMark(s sessionStatus) string {
 	}
 }
 
+// imageRefLabel names a pasted picture on screen.
+func imageRefLabel(ref string) string {
+	return "image " + ref
+}
+
 // tab is one open session and the turn the TUI is showing for it.
 type tab struct {
 	id            int
@@ -64,6 +69,12 @@ type tab struct {
 	// queue holds this session's unsent chat lines, oldest first.
 	// They join the conversation only when the current turn finishes.
 	queue []string
+	// draftGen advances when this session's composer text is discarded.
+	draftGen int
+	// pendingPaste counts clipboard reads that have not landed yet.
+	pendingPaste int
+	// sendAfterPaste sends the composer once those reads finish.
+	sendAfterPaste bool
 	// model is this session's provider/model-id, shown in the header.
 	model string
 }
@@ -264,8 +275,12 @@ func (m *model) shownModel() string {
 
 func (m *model) adoptSession(session *agent.Session) {
 	if m.tab().session == nil {
+		prevGen := m.tab().draftGen
+		pending := m.tab().pendingPaste
 		item := newTab(m.tab().id, session)
 		item.blocks = append(m.tab().blocks, item.blocks...)
+		item.draftGen = prevGen + 1
+		item.pendingPaste = pending
 		*m.tab() = item
 		m.layout()
 		m.paint()

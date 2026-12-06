@@ -261,7 +261,7 @@ func (c *askChat) ChatStream(
 	var answer string
 	for _, msg := range messages {
 		if msg.Role == "tool" {
-			answer = msg.Content
+			answer = msg.Content.Text()
 		}
 	}
 	if answer != "sqlite" {
@@ -270,7 +270,7 @@ func (c *askChat) ChatStream(
 	if onChunk != nil {
 		onChunk(llm.StreamContent, "using sqlite")
 	}
-	return llm.Message{Role: "assistant", Content: "using sqlite"}, nil
+	return llm.Message{Role: "assistant", Content: llm.Text("using sqlite")}, nil
 }
 
 type errAsk string

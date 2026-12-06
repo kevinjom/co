@@ -57,6 +57,14 @@ Each directory gets its own transcripts:
 
 `<project>` is the absolute path with every separator replaced by `-`. The file is mode `0600` and is created on the first completed message, so quitting before that leaves nothing behind. Each session opened in the TUI gets its own file. `--resume latest` opens the most recently modified file for this directory as the first session. A trailing partial line, from a crash during a write, is dropped. The on-disk list below is not the TUI panel.
 
+A picture pasted with `Ctrl+V` is stored in the session folder, not in the project directory:
+
+```
+~/.co/projects/<project>/sessions/<id>/images/<time>.png
+```
+
+The file is mode `0600`. The pasted name goes into the composer, and it becomes an image part on the next message. An `@` mention of an image file in the working directory becomes an image part the same way. Nothing is written into the working directory, so `Ctrl+V` leaves the project clean. Pictures need session history, so `no-history` turns them off. `@` of a project image still works then, because that file is already in the working directory.
+
 ```sh
 co session list
 co session list --limit 5

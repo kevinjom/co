@@ -30,4 +30,7 @@ type Director interface {
 	Session() *agent.Session
 	Ready() bool
 	ExitNote() string
+	// ImageDir is the folder where a session's pasted pictures are stored.
+	// A nil session uses the first one. An empty result means history is off.
+	ImageDir(*agent.Session) string
 }

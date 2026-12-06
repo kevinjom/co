@@ -465,13 +465,14 @@ func TestUpdateRejectsAnExtraArgument(t *testing.T) {
 }
 
 func TestEphemeralBinary(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), "cache")
+	t.Setenv("GOCACHE", cache)
+
 	ordinary := filepath.Join(t.TempDir(), "co")
 	if ephemeralBinary(ordinary) {
 		t.Fatalf("%s was ephemeral", ordinary)
 	}
 
-	cache := t.TempDir()
-	t.Setenv("GOCACHE", cache)
 	cached := filepath.Join(cache, "89", "89a191-d", "co")
 	if !ephemeralBinary(cached) {
 		t.Fatalf("%s was not ephemeral", cached)

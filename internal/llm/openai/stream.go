@@ -31,7 +31,7 @@ func (c *Client) ChatStream(
 
 	payload := chatRequest{
 		Model:         model,
-		Messages:      messages,
+		Messages:      wireMessages(messages),
 		Tools:         tools,
 		Stream:        true,
 		StreamOptions: &streamOptions{IncludeUsage: true},
@@ -114,7 +114,7 @@ func (c *Client) stream(ctx context.Context, payload chatRequest, onChunk func(l
 	sawChunk := false
 
 	fail := func(err error) (llm.Message, error) {
-		return llm.Message{Role: "assistant", Content: content.String(), Usage: usage}, err
+		return llm.Message{Role: "assistant", Content: llm.Content{Raw: content.String()}, Usage: usage}, err
 	}
 
 	for scanner.Scan() {
@@ -238,7 +238,7 @@ func finishStream(content string, drafts []toolDraft, usage *llm.Usage) (llm.Mes
 	for _, draft := range drafts {
 		args, err := decodeArguments(draft.args.String())
 		if err != nil {
-			return llm.Message{Role: "assistant", Content: content, Usage: usage}, fmt.Errorf("chat: %w", err)
+			return llm.Message{Role: "assistant", Content: llm.Content{Raw: content}, Usage: usage}, fmt.Errorf("chat: %w", err)
 		}
 		calls = append(calls, llm.ToolCall{
 			ID:   draft.id,

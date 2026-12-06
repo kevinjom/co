@@ -62,7 +62,7 @@ func NewSession(client llm.Chatter, model, cwd string, recorder Recorder) *Sessi
 		messages: []llm.Message{
 			{
 				Role:    "system",
-				Content: systemPrompt(cwd, false, nil, set.Search(), false, agentsmd),
+				Content: llm.Text(systemPrompt(cwd, false, nil, set.Search(), false, agentsmd)),
 			},
 		},
 	}
@@ -170,20 +170,56 @@ func (s *Session) Turn(ctx context.Context, userText string, observe Observer) (
 	return s.Reply(ctx, []string{userText}, observe)
 }
 
+// TurnContent appends one user message built from parts, then runs the tool loop.
+func (s *Session) TurnContent(ctx context.Context, content llm.Content, observe Observer) (string, error) {
+	return s.reply(ctx, []llm.Content{content}, observe)
+}
+
 // Reply appends each line as its own user message, then runs one tool loop.
 // The model answers the lines once. An empty list does not call the model.
 // On a model error the lines stay in the session.
 func (s *Session) Reply(ctx context.Context, lines []string, observe Observer) (string, error) {
-	if len(lines) == 0 {
+	return s.reply(ctx, textContents(lines), observe)
+}
+
+// ReplyContent builds the bodies from the lines and images, then sends them.
+// The images join the first line, so a text-only turn stays plain.
+func (s *Session) ReplyContent(
+	ctx context.Context,
+	lines []string,
+	images []llm.Image,
+	observe Observer,
+) (string, error) {
+	contents := textContents(lines)
+	for _, img := range images {
+		if len(contents) > 0 {
+			contents[0] = contents[0].WithImage(img)
+		}
+	}
+	return s.reply(ctx, contents, observe)
+}
+
+// textContents wraps each line in its own text body.
+func textContents(lines []string) []llm.Content {
+	contents := make([]llm.Content, len(lines))
+	for i, line := range lines {
+		contents[i] = llm.Text(line)
+	}
+	return contents
+}
+
+func (s *Session) reply(ctx context.Context, contents []llm.Content, observe Observer) (string, error) {
+	if len(contents) == 0 {
 		return "", nil
 	}
 	first := !s.hasUserMessage()
-	for _, line := range lines {
-		s.keep(llm.Message{Role: "user", Content: line}, false, s.skillsOn(line))
+	for _, content := range contents {
+		text := content.Text()
+		s.keep(llm.Message{Role: "user", Content: content}, false, s.skillsOn(text))
 	}
 	if first {
-		s.storeFallbackTitle(lines[0])
-		s.refineTitle(lines[0])
+		s.storeFallbackTitle(contents[0].Text())
+		s.refineTitle(contents[0].Text())
 	}
 	return s.converse(ctx, observe)
 }
@@ -196,7 +232,7 @@ func (s *Session) converse(ctx context.Context, observe Observer) (string, error
 		}
 		s.remember(msg, false)
 		if len(msg.ToolCalls) == 0 {
-			return msg.Content, nil
+			return msg.Content.Text(), nil
 		}
 		s.runTools(ctx, msg.ToolCalls, observe)
 	}
@@ -206,7 +242,7 @@ func (s *Session) converse(ctx context.Context, observe Observer) (string, error
 		return s.keepPartial(msg, err)
 	}
 	s.remember(msg, false)
-	return msg.Content, nil
+	return msg.Content.Text(), nil
 }
 
 func (s *Session) complete(ctx context.Context, defs []llm.Tool, observe Observer) (llm.Message, error) {
@@ -227,18 +263,27 @@ func (s *Session) complete(ctx context.Context, defs []llm.Tool, observe Observe
 }
 
 // answerText keeps a reasoning-only reply. A tool call stays content-free.
-func answerText(msg llm.Message, reasoning string) string {
-	if strings.TrimSpace(msg.Content) != "" || len(msg.ToolCalls) > 0 {
+func answerText(msg llm.Message, reasoning string) llm.Content {
+	text := msg.Content.Text()
+	if strings.TrimSpace(text) != "" || len(msg.ToolCalls) > 0 {
 		return msg.Content
 	}
-	return reasoning
+	return llm.Text(reasoning)
+}
+
+// hasBody reports whether the body carries text or an image.
+func hasBody(content llm.Content) bool {
+	if content.Plain() {
+		return content.Raw != ""
+	}
+	return len(content.Parts) > 0
 }
 
 // keepPartial stores a canceled answer so the next turn can see what the user already saw.
 // Any other error leaves the session unchanged apart from the user line.
 func (s *Session) keepPartial(msg llm.Message, err error) (string, error) {
 	stopped := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-	if !stopped || msg.Content == "" {
+	if !stopped || !hasBody(msg.Content) {
 		return "", err
 	}
 	msg.ToolCalls = nil
@@ -246,7 +291,7 @@ func (s *Session) keepPartial(msg llm.Message, err error) (string, error) {
 		msg.Role = "assistant"
 	}
 	s.remember(msg, true)
-	return msg.Content, err
+	return msg.Content.Text(), err
 }
 
 // remember keeps a finished message in the session and, when history is on, in the transcript.
@@ -322,7 +367,7 @@ func (s *Session) wireLocked() []llm.Message {
 	}
 	out = append(out, llm.Message{
 		Role:    "user",
-		Content: summaryPrefix + s.messages[cut].Content,
+		Content: llm.Text(summaryPrefix + s.messages[cut].Content.Text()),
 	})
 	for i := cut + 1; i < len(s.messages); i++ {
 		msg := s.messages[i]
@@ -345,7 +390,7 @@ func (s *Session) runTools(ctx context.Context, calls []llm.ToolCall, observe Ob
 		emit(observe, ToolDone{ID: call.ID, Output: result, Err: toolErr})
 		s.remember(llm.Message{
 			Role:       "tool",
-			Content:    result,
+			Content:    llm.Text(result),
 			ToolCallID: call.ID,
 		}, false)
 	}

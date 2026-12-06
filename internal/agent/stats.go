@@ -43,7 +43,7 @@ func (s *Session) Stats() Stats {
 			st.UserTurns++
 		case "assistant", SummaryRole:
 			st.Requests++
-			if msg.Role == "assistant" && strings.TrimSpace(msg.Content) != "" {
+			if msg.Role == "assistant" && strings.TrimSpace(msg.Content.Text()) != "" {
 				st.AssistantAnswers++
 			}
 			if msg.Usage != nil {

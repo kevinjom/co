@@ -76,6 +76,9 @@ func prepare(t *testing.T) {
 	t.Setenv("CO_RESUME", "")
 	t.Setenv("CO_LIMIT", "")
 	t.Setenv("CO_THEME", "")
+	// A build cache inherited from the environment can hold temp paths, which
+	// makes ephemeralBinary mistake a test binary for a go run copy.
+	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "cache"))
 	t.Chdir(t.TempDir())
 	viper.Reset()
 }
@@ -1583,7 +1586,7 @@ func TestSessionListStaysInThisDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Record(llm.Message{Role: "user", Content: "other project"}, false); err != nil {
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("other project")}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -1620,7 +1623,7 @@ func seedSessions(t *testing.T, n int) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := w.Record(llm.Message{Role: "user", Content: fmt.Sprintf("prompt %d", i)}, false); err != nil {
+		if err := w.Record(llm.Message{Role: "user", Content: llm.Text(fmt.Sprintf("prompt %d", i))}, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := w.Close(); err != nil {

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func TestPasteImageDropsTheReferenceInTheComposer(t *testing.T) {
 	m.input.SetValue("what is this? ")
 
 	ref := "20260101-101010.png"
-	updated, _ := m.Update(imageAttachedMsg{mime: "image/png", ref: ref})
+	updated, _ := m.Update(imageAttachedMsg{tabID: m.tab().id, gen: m.tab().draftGen, mime: "image/png", ref: ref})
 	m = updated.(*model)
 
 	if got := m.input.Value(); got != "what is this? "+ref+" " {
@@ -60,7 +61,7 @@ func TestPasteImageReportsAnEmptyClipboard(t *testing.T) {
 	m := newChatModel(t)
 	m.input.SetValue("keep me")
 
-	updated, _ := m.Update(imageAttachedMsg{err: errNoImage})
+	updated, _ := m.Update(imageAttachedMsg{tabID: m.tab().id, gen: m.tab().draftGen, err: errNoImage})
 	m = updated.(*model)
 
 	if got := m.input.Value(); got != "keep me" {
@@ -89,13 +90,18 @@ func TestPasteImageRefusesWhileBusy(t *testing.T) {
 
 func TestPasteImageStopsAtTheCap(t *testing.T) {
 	m := newChatModel(t)
+	dir := m.director.(*fakeDirector).imageDir
 	refs := ""
 	for i := range maxImages {
-		refs += fmt.Sprintf("20260101-1010%02d.png ", i)
+		name := fmt.Sprintf("20260101-1010%02d.png", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refs += name + " "
 	}
 	m.input.SetValue(refs)
-	if got := len(imageRefs(m.input.Value())); got != maxImages {
-		t.Fatalf("composer holds %d references", got)
+	if got := len(imageRefsIn(dir, m.input.Value())); got != maxImages {
+		t.Fatalf("composer holds %d pictures", got)
 	}
 	_, cmd := m.onChatKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
 	if cmd != nil {
@@ -104,6 +110,135 @@ func TestPasteImageStopsAtTheCap(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.frame()), "at most") {
 		t.Fatalf("frame %q", ansi.Strip(m.frame()))
 	}
+}
+
+func TestPasteImageIgnoresAProjectPath(t *testing.T) {
+	m := newChatModel(t)
+	m.input.SetValue("site/public/favicon.png secret.png ")
+	_, cmd := m.onChatKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	if cmd == nil {
+		t.Fatal("a project path counted as a pasted picture")
+	}
+	if m.tab().pendingPaste != 1 {
+		t.Fatalf("pending %d", m.tab().pendingPaste)
+	}
+}
+
+func TestPasteImageCountsAReadStillInFlight(t *testing.T) {
+	m := newChatModel(t)
+	m.tab().pendingPaste = maxImages
+	_, cmd := m.onChatKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
+	if cmd != nil {
+		t.Fatal("the cap ignored a read still in flight")
+	}
+	if !strings.Contains(ansi.Strip(m.frame()), "at most") {
+		t.Fatalf("frame %q", ansi.Strip(m.frame()))
+	}
+}
+
+func TestPasteImageStaysWithTheSessionThatAsked(t *testing.T) {
+	m := newChatModel(t)
+	m.input.SetValue("what is this? ")
+	origin := m.tab().id
+	gen := m.tab().draftGen
+	m.tabs = append(m.tabs, newTab(2, m.tab().session))
+	m.switchTo(1)
+	m.input.SetValue("other")
+
+	ref := "20260101-101010.png"
+	updated, _ := m.Update(imageAttachedMsg{tabID: origin, gen: gen, ref: ref})
+	m = updated.(*model)
+
+	if got := m.input.Value(); got != "other" {
+		t.Fatalf("focused composer %q", got)
+	}
+	if !strings.Contains(m.tabs[0].draft, ref) {
+		t.Fatalf("origin draft %q", m.tabs[0].draft)
+	}
+}
+
+func TestPasteImageDoesNotFollowANewSession(t *testing.T) {
+	m := newChatModel(t)
+	origin := m.tab().id
+	gen := m.tab().draftGen
+	m.input.SetValue("/new")
+	updated, cmd := m.Update(press(tea.KeyEnter, 0))
+	m = updated.(*model)
+	if cmd == nil {
+		t.Fatal("expected a new session")
+	}
+	updated, _ = m.Update(cmd().(openedMsg))
+	m = updated.(*model)
+
+	ref := "20260101-101010.png"
+	updated, _ = m.Update(imageAttachedMsg{tabID: origin, gen: gen, ref: ref})
+	m = updated.(*model)
+	if strings.Contains(m.input.Value(), ref) {
+		t.Fatalf("new composer %q", m.input.Value())
+	}
+	if strings.Contains(m.tabs[0].draft, ref) {
+		t.Fatalf("old draft %q", m.tabs[0].draft)
+	}
+}
+
+func TestPasteImageDropsWhenTheComposerWasCleared(t *testing.T) {
+	m := newChatModel(t)
+	m.input.SetValue("what is this?")
+	m.tab().pendingPaste = 1
+	id := m.tab().id
+	gen := m.tab().draftGen
+	m.clearComposer()
+
+	updated, _ := m.Update(imageAttachedMsg{tabID: id, gen: gen, ref: "20260101-101010.png"})
+	m = updated.(*model)
+	if m.input.Value() != "" {
+		t.Fatalf("composer %q", m.input.Value())
+	}
+	if m.tab().pendingPaste != 0 {
+		t.Fatalf("pending %d", m.tab().pendingPaste)
+	}
+}
+
+func TestEnterWaitsForThePicture(t *testing.T) {
+	m := newChatModel(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	m.ctx = ctx
+	dir := m.director.(*fakeDirector).imageDir
+	ref, err := saveImage(dir, []byte("pixels"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.input.SetValue("what is this?")
+	m.tab().pendingPaste = 1
+
+	updated, cmd := m.Update(press(tea.KeyEnter, 0))
+	m = updated.(*model)
+	if cmd != nil || m.tab().busy || m.input.Value() != "what is this?" {
+		t.Fatalf("sent early busy=%v cmd=%v composer=%q", m.tab().busy, cmd != nil, m.input.Value())
+	}
+
+	updated, _ = m.Update(imageAttachedMsg{tabID: m.tab().id, gen: m.tab().draftGen, ref: ref})
+	m = updated.(*model)
+	if m.input.Value() != "" {
+		t.Fatalf("composer %q", m.input.Value())
+	}
+	if !m.tab().busy {
+		t.Fatal("turn did not start")
+	}
+	var sawUser, sawImage bool
+	for _, b := range m.tab().blocks {
+		if b.kind == blockUser && strings.Contains(b.text, ref) {
+			sawUser = true
+		}
+		if b.kind == blockImage && strings.Contains(b.text, ref) {
+			sawImage = true
+		}
+	}
+	if !sawUser || !sawImage {
+		t.Fatalf("blocks %+v", m.tab().blocks)
+	}
+	cancel()
 }
 
 func TestTypingVIsStillText(t *testing.T) {

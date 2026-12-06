@@ -156,9 +156,11 @@ func (w *Writer) SessionDir() string {
 // imageDirName is the folder of pasted pictures inside a session directory.
 const imageDirName = "images"
 
-// ImageRef matches a pasted picture name inside a message.
-// A reference is one bare file name, so it is one token.
-var ImageRef = regexp.MustCompile(`[0-9A-Za-z][0-9A-Za-z._-]*\.png`)
+// ImageRef matches one pasted picture name, the whole token.
+// The name is the local time it was saved, YYYYMMDD-HHMMSS.png, plus -N when
+// two pictures land in the same second. A project path is not a match, even
+// when its last segment ends in .png.
+var ImageRef = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}(?:-[1-9][0-9]*)?\.png$`)
 
 // Persisted reports that the transcript file exists.
 // A writer that has not recorded anything yet is not persisted.

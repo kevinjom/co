@@ -71,7 +71,7 @@ func TestPasteImageReportsAnEmptyClipboard(t *testing.T) {
 	for _, b := range m.tab().blocks {
 		found += b.text
 	}
-	if !strings.Contains(found, "no image") {
+	if !strings.Contains(found, errNoImage.Error()) {
 		t.Fatalf("note %q", found)
 	}
 }
@@ -100,7 +100,7 @@ func TestPasteImageStopsAtTheCap(t *testing.T) {
 		refs += name + " "
 	}
 	m.input.SetValue(refs)
-	if got := len(imageRefsIn(dir, m.input.Value())); got != maxImages {
+	if got := len(imageRefsIn(dir, "", m.input.Value())); got != maxImages {
 		t.Fatalf("composer holds %d pictures", got)
 	}
 	_, cmd := m.onChatKey(tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl})
@@ -259,7 +259,7 @@ func TestTurnSendsTheReferencedPicture(t *testing.T) {
 		t.Fatal(err)
 	}
 	line := "what is this? " + ref
-	images := loadImages(dir, []string{line})
+	images := loadImages(dir, "", []string{line})
 	if len(images) != 1 {
 		t.Fatalf("images %d", len(images))
 	}

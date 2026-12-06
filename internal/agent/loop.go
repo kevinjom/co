@@ -179,26 +179,33 @@ func (s *Session) TurnContent(ctx context.Context, content llm.Content, observe 
 // The model answers the lines once. An empty list does not call the model.
 // On a model error the lines stay in the session.
 func (s *Session) Reply(ctx context.Context, lines []string, observe Observer) (string, error) {
-	contents := make([]llm.Content, len(lines))
-	for i, line := range lines {
-		contents[i] = llm.Text(line)
-	}
-	return s.reply(ctx, contents, observe)
+	return s.reply(ctx, textContents(lines), observe)
 }
 
 // ReplyContent builds the bodies from the lines and images, then sends them.
 // The images join the first line, so a text-only turn stays plain.
-func (s *Session) ReplyContent(ctx context.Context, lines []string, images []llm.Image, observe Observer) (string, error) {
-	contents := make([]llm.Content, len(lines))
-	for i, line := range lines {
-		contents[i] = llm.Text(line)
-	}
+func (s *Session) ReplyContent(
+	ctx context.Context,
+	lines []string,
+	images []llm.Image,
+	observe Observer,
+) (string, error) {
+	contents := textContents(lines)
 	for _, img := range images {
 		if len(contents) > 0 {
 			contents[0] = contents[0].WithImage(img)
 		}
 	}
 	return s.reply(ctx, contents, observe)
+}
+
+// textContents wraps each line in its own text body.
+func textContents(lines []string) []llm.Content {
+	contents := make([]llm.Content, len(lines))
+	for i, line := range lines {
+		contents[i] = llm.Text(line)
+	}
+	return contents
 }
 
 func (s *Session) reply(ctx context.Context, contents []llm.Content, observe Observer) (string, error) {

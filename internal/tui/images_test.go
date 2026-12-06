@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,8 +179,14 @@ func TestImageForRejectsAnEmptyDir(t *testing.T) {
 	if _, _, err := imageFor("", ref); err == nil {
 		t.Fatal("empty dir read the working directory")
 	}
-	if images := loadImages("", []string{"look at " + ref}); len(images) != 0 {
+	if images := loadImages("", "", []string{"look at " + ref}); len(images) != 0 {
 		t.Fatalf("loaded %d", len(images))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "shot.png"), []byte("pixels"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if images := loadImages("", "", []string{"look at @shot.png"}); len(images) != 0 {
+		t.Fatalf("@ mention loaded %d from the process directory", len(images))
 	}
 }
 
@@ -190,11 +197,11 @@ func TestLoadImagesSkipsAFileThatIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := []string{"look at " + ref + " and 20260101-000000.png"}
-	images := loadImages(dir, lines)
+	images := loadImages(dir, "", lines)
 	if len(images) != 1 {
 		t.Fatalf("images %d", len(images))
 	}
-	if images[0].FileName != filepath.Base(ref) {
+	if images[0].FileName != filepath.Join(dir, ref) {
 		t.Fatalf("name %q", images[0].FileName)
 	}
 }
@@ -202,16 +209,16 @@ func TestLoadImagesSkipsAFileThatIsGone(t *testing.T) {
 func TestImageRefsInSkipsANameWithNoFile(t *testing.T) {
 	dir := t.TempDir()
 	text := "site/public/favicon.png 20260101-101010.png"
-	if got := imageRefsIn(dir, text); len(got) != 0 {
+	if got := imageRefsIn(dir, "", text); len(got) != 0 {
 		t.Fatalf("refs %q", got)
 	}
-	if got := imageRefsIn("", "20260101-101010.png"); len(got) != 0 {
+	if got := imageRefsIn("", "", "20260101-101010.png"); len(got) != 0 {
 		t.Fatalf("empty dir refs %q", got)
 	}
 }
 
 func TestLoadImagesIsEmptyForTextOnly(t *testing.T) {
-	if images := loadImages(t.TempDir(), []string{"just text"}); len(images) != 0 {
+	if images := loadImages(t.TempDir(), "", []string{"just text"}); len(images) != 0 {
 		t.Fatalf("images %d", len(images))
 	}
 }
@@ -234,6 +241,79 @@ func TestCaretAfterRefSitsPastThePath(t *testing.T) {
 	value := insertImageRef("hi", ref)
 	if got := caretAfterRef(value, ref); got != len([]rune(value[:strings.Index(value, ref)+len(ref)])) {
 		t.Fatalf("caret %d in %q", got, value)
+	}
+}
+
+func TestMentionedImageLoadsLikeAPaste(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "shots"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "shots", "pic.jpg"), []byte("pixels"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	ref, err := saveImage(dir, []byte("pasted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := "compare " + ref + " with @shots/pic.jpg and @shots/pic.jpg again"
+	got := imageRefsIn(dir, root, line)
+	want := []string{ref, "shots/pic.jpg"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("refs %q", got)
+	}
+	images := loadImages(dir, root, []string{line})
+	if len(images) != 2 {
+		t.Fatalf("images %d", len(images))
+	}
+	if images[0].FileName != filepath.Join(dir, ref) || images[0].MIME != "image/png" {
+		t.Fatalf("paste %+v", images[0])
+	}
+	file, err := filepath.EvalSymlinks(filepath.Join(root, "shots", "pic.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if images[1].FileName != file || images[1].MIME != "image/jpeg" {
+		t.Fatalf("mention %+v", images[1])
+	}
+	raw, err := base64.StdEncoding.DecodeString(images[1].Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "pixels" {
+		t.Fatalf("body %q", raw)
+	}
+}
+
+func TestMentionedImageIgnoresABareProjectPath(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "secret.png"), []byte("pixels"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"secret.png", "see secret.png", "@note.go", "@missing.png"} {
+		if got := imageRefsIn("", root, text); len(got) != 0 {
+			t.Fatalf("%q gave %q", text, got)
+		}
+	}
+	if got := imageRefsIn("", root, "see @secret.png."); len(got) != 1 || got[0] != "secret.png" {
+		t.Fatalf("refs %q", got)
+	}
+}
+
+func TestMentionedImageStaysInsideTheRoot(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.png"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret.png"), filepath.Join(root, "link.png")); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"@../secret.png", "@link.png", "@/tmp/secret.png"} {
+		if got := imageRefsIn("", root, text); len(got) != 0 {
+			t.Fatalf("%q gave %q", text, got)
+		}
 	}
 }
 

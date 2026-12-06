@@ -1,6 +1,11 @@
 package openai
 
-import "github.com/kevinjom/co/internal/llm"
+import (
+	"path/filepath"
+	"strings"
+
+	"github.com/kevinjom/co/internal/llm"
+)
 
 // wireMessage is the chat message on the request. Images become image_url parts
 // with a data URL, which is the form OpenAI-compatible servers accept.
@@ -27,6 +32,7 @@ func wireContent(content llm.Content) any {
 	if content.Plain() {
 		return content.Raw
 	}
+	paths := imagePaths(content)
 	parts := make([]wirePart, 0, len(content.Parts))
 	for _, part := range content.Parts {
 		if part.Type == llm.PartImage && part.Image != nil {
@@ -36,9 +42,67 @@ func wireContent(content llm.Content) any {
 			})
 			continue
 		}
-		parts = append(parts, wirePart{Type: "text", Text: part.Text})
+		parts = append(parts, wirePart{Type: "text", Text: locateImages(part.Text, paths)})
 	}
 	return parts
+}
+
+// imagePaths maps a pasted file name to the path where that file was saved.
+// A name with no directory is left out, so the text stays as the user wrote it.
+func imagePaths(content llm.Content) map[string]string {
+	paths := map[string]string{}
+	for _, part := range content.Parts {
+		if part.Type != llm.PartImage || part.Image == nil {
+			continue
+		}
+		full := part.Image.FileName
+		base := filepath.Base(full)
+		if base == "" || base == "." || base == full || !filepath.IsAbs(full) {
+			continue
+		}
+		paths[base] = full
+	}
+	return paths
+}
+
+// locateImages replaces a pasted picture's bare name with the path of the file.
+// The composer keeps the short name. The model is told where the file is, so
+// it does not search the project for it.
+func locateImages(text string, paths map[string]string) string {
+	if len(paths) == 0 || text == "" {
+		return text
+	}
+	var b strings.Builder
+	i := 0
+	for i < len(text) {
+		start := i
+		for i < len(text) && !isWireSpace(text[i]) {
+			i++
+		}
+		b.WriteString(expandImageField(text[start:i], paths))
+		for i < len(text) && isWireSpace(text[i]) {
+			b.WriteByte(text[i])
+			i++
+		}
+	}
+	return b.String()
+}
+
+func isWireSpace(b byte) bool {
+	return b == ' ' || b == '\n' || b == '\t' || b == '\r'
+}
+
+func expandImageField(field string, paths map[string]string) string {
+	core := strings.Trim(field, ".,;:!?()[]{}\"'`<>")
+	full, ok := paths[core]
+	if !ok || core == "" {
+		return field
+	}
+	at := strings.Index(field, core)
+	if at < 0 {
+		return field
+	}
+	return field[:at] + full + field[at+len(core):]
 }
 
 // wireMessages builds the request messages, dropping fields that stay local.

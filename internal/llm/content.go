@@ -1,6 +1,9 @@
 package llm
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Part is one piece of a message: text the model reads, or an image.
 type Part struct {
@@ -13,11 +16,13 @@ type Part struct {
 
 // Image is a base64 image sent to the model.
 type Image struct {
-	MIME     string `json:"mime"`
-	Data     string `json:"data"`
-	Width    int    `json:"width,omitempty"`
-	Height   int    `json:"height,omitempty"`
-	Resized  bool   `json:"resized,omitempty"`
+	MIME    string `json:"mime"`
+	Data    string `json:"data"`
+	Width   int    `json:"width,omitempty"`
+	Height  int    `json:"height,omitempty"`
+	Resized bool   `json:"resized,omitempty"`
+	// FileName is the path of the file. The request names it for the model,
+	// so a pasted picture is not a name to search for in the project.
 	FileName string `json:"file_name,omitempty"`
 }
 
@@ -62,17 +67,17 @@ func (c Content) Text() string {
 	if c.Plain() {
 		return c.Raw
 	}
-	out := ""
-	for i, part := range c.Parts {
+	var b strings.Builder
+	for _, part := range c.Parts {
 		if part.Type != PartText || part.Text == "" {
 			continue
 		}
-		if i > 0 && out != "" {
-			out += "\n"
+		if b.Len() > 0 {
+			b.WriteString("\n")
 		}
-		out += part.Text
+		b.WriteString(part.Text)
 	}
-	return out
+	return b.String()
 }
 
 // Images returns each image part, in order.

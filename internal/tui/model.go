@@ -528,7 +528,7 @@ func (m *model) pasteImage() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	item := m.tab()
-	if item.pendingPaste+len(imageRefsIn(dir, m.input.Value())) >= maxImages {
+	if item.pendingPaste+len(imageRefsIn(dir, m.cwd, m.input.Value())) >= maxImages {
 		m.addBlock(block{kind: blockNote, text: "at most " + strconv.Itoa(maxImages) + " images per message"})
 		return m, nil
 	}
@@ -864,10 +864,11 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	if m.director != nil {
 		dir = m.director.ImageDir(session)
 	}
+	root := m.cwd
 	for _, line := range lines {
 		item.blocks = append(item.blocks, block{kind: blockUser, text: line})
 	}
-	for _, ref := range imageRefsIn(dir, strings.Join(lines, "\n")) {
+	for _, ref := range imageRefsIn(dir, root, strings.Join(lines, "\n")) {
 		item.blocks = append(item.blocks, block{kind: blockImage, text: imageRefLabel(ref)})
 	}
 	if item.id == m.tab().id {
@@ -887,7 +888,7 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	session.SetAsker(m.asker(item, turn, pipe))
 	go func() {
 		started := time.Now()
-		images := loadImages(dir, sent)
+		images := loadImages(dir, root, sent)
 		answer, err := session.ReplyContent(ctx, sent, images, func(ev agent.Event) {
 			pipe.push(eventMsg{tabID: tabID, id: turn, event: ev})
 		})

@@ -73,6 +73,10 @@ func fileExists(full string) bool {
 	return err == nil
 }
 
+// tokenPunct is the punctuation stripped from a token when reading a
+// picture reference out of a message.
+const tokenPunct = ".,;:!?()[]{}\"'`<>"
+
 // imageRefs returns the pasted picture names in text, in order, without repeats.
 // A name has to be the whole token. The last segment of a project path is not
 // a pasted picture, and the result is empty for a message with no picture.
@@ -80,7 +84,7 @@ func imageRefs(text string) []string {
 	seen := map[string]bool{}
 	refs := []string{}
 	for _, field := range strings.Fields(text) {
-		ref := strings.Trim(field, ".,;:!?()[]{}\"'`<>")
+		ref := strings.Trim(field, tokenPunct)
 		if !imageRef.MatchString(ref) || seen[ref] {
 			continue
 		}
@@ -90,18 +94,120 @@ func imageRefs(text string) []string {
 	return refs
 }
 
-// imageRefsIn returns the names from imageRefs whose file is in dir.
-// An empty dir has none, so a mention cannot read the working directory.
-func imageRefsIn(dir, text string) []string {
+// imageRefsIn returns the pictures named in text, in order, without repeats.
+// A pasted picture is a bare name whose file is in dir. An @ mention is a path
+// whose file is an image in root. An empty dir or root does not fall back to
+// the process working directory.
+func imageRefsIn(dir, root, text string) []string {
 	refs := []string{}
-	for _, ref := range imageRefs(text) {
-		full, err := imagePath(dir, ref)
-		if err != nil || !fileExists(full) {
-			continue
-		}
-		refs = append(refs, ref)
+	for _, pic := range picturesIn(dir, root, text) {
+		refs = append(refs, pic.name)
 	}
 	return refs
+}
+
+// picture is one image named in a message, ready to read.
+type picture struct {
+	name string
+	full string
+	mime string
+}
+
+// picturesIn finds each picture a message names. The paste name and an @ path
+// are the same kind of reference: a file the turn sends as an image part.
+func picturesIn(dir, root, text string) []picture {
+	seen := map[string]bool{}
+	out := []picture{}
+	for _, field := range strings.Fields(text) {
+		token := strings.Trim(field, tokenPunct)
+		pic, ok := pictureAt(dir, root, token)
+		if !ok || seen[pic.full] {
+			continue
+		}
+		seen[pic.full] = true
+		out = append(out, pic)
+	}
+	return out
+}
+
+// pictureAt resolves one token. A timestamp name is a pasted file in dir.
+// A token that starts with @ is a path in root, and only an image file counts.
+func pictureAt(dir, root, token string) (picture, bool) {
+	if imageRef.MatchString(token) {
+		full, err := imagePath(dir, token)
+		if err == nil && fileExists(full) {
+			return picture{name: token, full: full, mime: "image/png"}, true
+		}
+	}
+	rel, ok := mentionPath(token)
+	if !ok {
+		return picture{}, false
+	}
+	mime, ok := imageMIME(rel)
+	if !ok {
+		return picture{}, false
+	}
+	full, err := projectImage(root, rel)
+	if err != nil {
+		return picture{}, false
+	}
+	return picture{name: rel, full: full, mime: mime}, true
+}
+
+// mentionPath is the path inside an @token. A bare path is not a mention.
+func mentionPath(token string) (string, bool) {
+	if !strings.HasPrefix(token, "@") || len(token) < 2 {
+		return "", false
+	}
+	return token[1:], true
+}
+
+// imageMIME reports the data-URL type for an image file name.
+func imageMIME(name string) (string, bool) {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png":
+		return "image/png", true
+	case ".jpg", ".jpeg":
+		return "image/jpeg", true
+	case ".gif":
+		return "image/gif", true
+	case ".webp":
+		return "image/webp", true
+	default:
+		return "", false
+	}
+}
+
+// projectImage is the file for rel inside root.
+// root must be the working directory. An empty root is refused, and a symlink
+// that leaves root is refused, so a mention cannot read another directory.
+func projectImage(root, rel string) (string, error) {
+	rel = path.Clean(rel)
+	if root == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) {
+		return "", fmt.Errorf("%s is not a picture in the working directory", rel)
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return "", err
+	}
+	full := filepath.Join(realRoot, filepath.FromSlash(rel))
+	real, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return "", err
+	}
+	back, err := filepath.Rel(realRoot, real)
+	if err != nil || back == ".." || strings.HasPrefix(back, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s is not a picture in the working directory", rel)
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a picture in the working directory", rel)
+	}
+	return real, nil
 }
 
 // imagePath is the file for ref inside dir.
@@ -157,16 +263,21 @@ func caretAfterRef(value, ref string) int {
 	return len([]rune(value))
 }
 
-// loadImages turns the picture names in the lines into wire images.
-// A name whose file is gone is skipped, so the turn still runs.
-func loadImages(dir string, lines []string) []llm.Image {
+// loadImages turns picture references in the lines into wire images.
+// A pasted name and an @ image path both count. A file that is gone is
+// skipped, so the turn still runs.
+func loadImages(dir, root string, lines []string) []llm.Image {
 	images := []llm.Image{}
-	for _, ref := range imageRefsIn(dir, strings.Join(lines, "\n")) {
-		mime, data, err := imageFor(dir, ref)
+	for _, pic := range picturesIn(dir, root, strings.Join(lines, "\n")) {
+		raw, err := os.ReadFile(pic.full)
 		if err != nil {
 			continue
 		}
-		images = append(images, llm.Image{MIME: mime, Data: data, FileName: path.Base(ref)})
+		images = append(images, llm.Image{
+			MIME:     pic.mime,
+			Data:     base64.StdEncoding.EncodeToString(raw),
+			FileName: pic.full,
+		})
 	}
 	return images
 }

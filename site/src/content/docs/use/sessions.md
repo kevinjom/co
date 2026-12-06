@@ -63,7 +63,7 @@ A picture pasted with `Ctrl+V` is stored in the session folder, not in the proje
 ~/.co/projects/<project>/sessions/<id>/images/<time>.png
 ```
 
-The file is mode `0600`. The pasted name goes into the composer, and it becomes an image part on the next message. Nothing is written into the working directory, so `Ctrl+V` leaves the project clean. Pictures need session history, so `no-history` turns them off.
+The file is mode `0600`. The pasted name goes into the composer, and it becomes an image part on the next message. An `@` mention of an image file in the working directory becomes an image part the same way. Nothing is written into the working directory, so `Ctrl+V` leaves the project clean. Pictures need session history, so `no-history` turns them off. `@` of a project image still works then, because that file is already in the working directory.
 
 ```sh
 co session list

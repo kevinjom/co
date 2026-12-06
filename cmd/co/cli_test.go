@@ -76,6 +76,9 @@ func prepare(t *testing.T) {
 	t.Setenv("CO_RESUME", "")
 	t.Setenv("CO_LIMIT", "")
 	t.Setenv("CO_THEME", "")
+	// A build cache inherited from the environment can hold temp paths, which
+	// makes ephemeralBinary mistake a test binary for a go run copy.
+	t.Setenv("GOCACHE", filepath.Join(t.TempDir(), "cache"))
 	t.Chdir(t.TempDir())
 	viper.Reset()
 }

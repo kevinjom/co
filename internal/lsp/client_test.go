@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,6 +180,39 @@ func TestWorkspaceSymbolsMergeServers(t *testing.T) {
 	}
 	if !strings.Contains(got, "symbols: 2") || !strings.Contains(got, "outside the working directory") {
 		t.Fatalf("symbols %q", got)
+	}
+}
+
+func TestLogStderrDrainsALongLine(t *testing.T) {
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	go func() {
+		logStderr("stub", pr)
+		close(done)
+	}()
+
+	payload := bytes.Repeat([]byte("x"), 80*1024)
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := pw.Write(payload)
+		if err == nil {
+			err = pw.Close()
+		}
+		writeDone <- err
+	}()
+
+	select {
+	case err := <-writeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stderr write blocked")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stderr reader did not finish")
 	}
 }
 

@@ -7,11 +7,21 @@ Records each session as one directory that holds its transcript and pasted pictu
 ## Requirements
 
 ### Requirement: Transcript path
-The system SHALL store a session transcript at `~/.co/projects/<project>/sessions/<id>/transcript.jsonl`. `<id>` is the session id. `<project>` is the absolute project path with each path separator replaced by `-`.
+The system SHALL store a session transcript at `~/.co/projects/<project>/sessions/<id>/transcript.jsonl`. `<id>` is the session id. `<project>` is the absolute project path with each hyphen written as `--` and each path separator written as `-`. A transcript stored under the older key, where only separators were replaced, SHALL still be listed and resumed.
 
 #### Scenario: First stored record
 - **WHEN** a session stores its first record
 - **THEN** the transcript file exists at `sessions/<id>/transcript.jsonl`
+
+#### Scenario: Directories that share a hyphen
+- **WHEN** two directories differ only by whether a hyphen is a separator or part of a name
+- **THEN** each directory's new sessions are stored under a different `<project>`
+- **AND** `--resume latest` in one directory does not open the other directory's session
+
+#### Scenario: Older project key
+- **WHEN** a transcript was stored under the older `<project>` key that replaced separators and left hyphens unchanged
+- **THEN** `co session list` includes that session
+- **AND** `--resume` opens it
 
 #### Scenario: No record and no picture
 - **WHEN** a session stores no record and receives no pasted picture

@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -107,11 +107,18 @@ func startClient(ctx context.Context, root string, spec serverSpec) (*client, er
 	return c, nil
 }
 
+// logStderr drains the server's stderr until it closes.
+// A long line must not stop the read: the pipe would fill and the server would block.
 func logStderr(command string, r io.Reader) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 1024), 64*1024)
-	for scanner.Scan() {
-		slog.Debug("language server", "command", command, "stderr", scanner.Text())
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			slog.Debug("language server", "command", command, "stderr", strings.TrimRight(string(buf[:n]), "\r\n"))
+		}
+		if err != nil {
+			return
+		}
 	}
 }
 

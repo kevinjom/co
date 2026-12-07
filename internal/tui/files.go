@@ -465,16 +465,21 @@ func listProjectFiles(root string) ([]string, error) {
 	return files, nil
 }
 
+type ignoreRule struct {
+	negate bool
+	rules  *gitignore.GitIgnore
+}
+
 type scopedIgnore struct {
 	dir   string
-	rules *gitignore.GitIgnore
+	rules []ignoreRule
 }
 
 type ignoreStack struct {
 	items []scopedIgnore
 }
 
-func (s *ignoreStack) push(dir string, rules *gitignore.GitIgnore) {
+func (s *ignoreStack) push(dir string, rules []ignoreRule) {
 	s.items = append(s.items, scopedIgnore{dir: dir, rules: rules})
 }
 
@@ -489,39 +494,92 @@ func (s *ignoreStack) trim(rel string) {
 	}
 }
 
+// ignored applies rules from the root gitignore down to the nearest one.
+// A later rule wins, so a nested "!keep.log" can un-ignore a parent "*.log".
 func (s *ignoreStack) ignored(rel string, isDir bool) bool {
+	ignored := false
 	for _, item := range s.items {
-		if item.match(rel, isDir) {
-			return true
+		matched, want := item.decide(rel, isDir)
+		if matched {
+			ignored = want
 		}
 	}
-	return false
+	return ignored
 }
 
-func (g scopedIgnore) match(rel string, isDir bool) bool {
-	if g.rules == nil {
+func (g scopedIgnore) decide(rel string, isDir bool) (bool, bool) {
+	local, ok := g.local(rel)
+	if !ok {
+		return false, false
+	}
+	matched := false
+	ignored := false
+	for _, rule := range g.rules {
+		if !rule.hits(local, isDir) {
+			continue
+		}
+		matched = true
+		ignored = !rule.negate
+	}
+	return matched, ignored
+}
+
+func (g scopedIgnore) local(rel string) (string, bool) {
+	if g.dir == "" {
+		return rel, true
+	}
+	if rel == g.dir {
+		return "", false
+	}
+	prefix := g.dir + "/"
+	if !strings.HasPrefix(rel, prefix) {
+		return "", false
+	}
+	return strings.TrimPrefix(rel, prefix), true
+}
+
+// hits reports that this rule matches local.
+// A negation is compiled after a "*" so a lone "!name" still counts as a match.
+func (rule ignoreRule) hits(local string, isDir bool) bool {
+	if rule.rules == nil {
 		return false
 	}
-	local := rel
-	if g.dir != "" {
-		if rel == g.dir {
-			return false
-		}
-		prefix := g.dir + "/"
-		if !strings.HasPrefix(rel, prefix) {
-			return false
-		}
-		local = strings.TrimPrefix(rel, prefix)
+	if rule.negate {
+		return negationHits(rule.rules, local) || (isDir && negationHits(rule.rules, local+"/"))
 	}
-	if g.rules.MatchesPath(local) {
-		return true
-	}
-	return isDir && g.rules.MatchesPath(local+"/")
+	return rule.rules.MatchesPath(local) || (isDir && rule.rules.MatchesPath(local+"/"))
 }
 
-func readIgnore(dir string) *gitignore.GitIgnore {
-	rules, err := gitignore.CompileIgnoreFile(filepath.Join(dir, ".gitignore"))
+func negationHits(rules *gitignore.GitIgnore, local string) bool {
+	return starIgnore.MatchesPath(local) && !rules.MatchesPath(local)
+}
+
+// starIgnore matches every path. A negation compiled after it clears that match
+// only when the negation pattern itself matches.
+var starIgnore = gitignore.CompileIgnoreLines("*")
+
+func readIgnore(dir string) []ignoreRule {
+	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
 	if err != nil {
+		return nil
+	}
+	rules := []ignoreRule{}
+	for _, line := range strings.Split(string(data), "\n") {
+		raw := strings.TrimRight(line, "\r")
+		trimmed := strings.Trim(raw, " ")
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		negate := strings.HasPrefix(trimmed, "!") && !strings.HasPrefix(trimmed, `\!`)
+		var compiled *gitignore.GitIgnore
+		if negate {
+			compiled = gitignore.CompileIgnoreLines("*", raw)
+		} else {
+			compiled = gitignore.CompileIgnoreLines(raw)
+		}
+		rules = append(rules, ignoreRule{negate: negate, rules: compiled})
+	}
+	if len(rules) == 0 {
 		return nil
 	}
 	return rules

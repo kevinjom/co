@@ -8,7 +8,7 @@ The model gets filesystem tools, jailed to the working directory, a shell comman
 | Tool | |
 | --- | --- |
 | `list_dir` | One directory level. Path defaults to `.`. |
-| `read_file` | A window of a text file. Defaults to 200 lines from line 1. |
+| `read_file` | A window of a text file. Defaults to 200 lines from line 1. A cut line names the column to pass to continue it. |
 | `create_file` | Create a new file. Fails if the path already exists. |
 | `edit_file` | Replace one snippet that appears once. Other bytes stay as they are. |
 | `bash` | Run a shell command. See [Bash](../../tools/bash/). |

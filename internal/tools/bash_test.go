@@ -204,9 +204,12 @@ func TestBashTimeoutKillsTheCommand(t *testing.T) {
 	set, _ := bashSet(t)
 	set.bashTimeout = 200 * time.Millisecond
 	started := time.Now()
-	_, err := runBash(t, set, "sleep 30")
+	got, err := runBash(t, set, "echo hello; sleep 30")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err %v", err)
+	}
+	if !strings.Contains(got, "hello") || !strings.Contains(got, "stopped:") {
+		t.Fatalf("dropped output %q", got)
 	}
 	if time.Since(started) > 5*time.Second {
 		t.Fatalf("took %s", time.Since(started))

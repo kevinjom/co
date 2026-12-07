@@ -143,7 +143,7 @@ func TestProjectNameReplacesSeparators(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.ReplaceAll(resolved, string(os.PathSeparator), "-")
+	want := projectName(resolved)
 	if !strings.Contains(w.path, filepath.Join("projects", want, "sessions")) {
 		t.Fatalf("path %s want project %s", w.path, want)
 	}
@@ -730,7 +730,7 @@ func TestSessionDirSitsBesideTheTranscript(t *testing.T) {
 	}
 	got := w.SessionDir()
 	parent := filepath.Dir(filepath.Dir(got))
-	want := filepath.Join(home, ".co", "projects", strings.ReplaceAll(dir, string(os.PathSeparator), "-"), "sessions")
+	want := filepath.Join(home, ".co", "projects", projectName(dir), "sessions")
 	if parent != want {
 		t.Fatalf("session dir %q, want it under %q", got, want)
 	}
@@ -740,6 +740,138 @@ func TestSessionDirSitsBesideTheTranscript(t *testing.T) {
 	if w.path != filepath.Join(filepath.Dir(got), transcriptFile) {
 		t.Fatalf("transcript %s is not beside %s", w.path, got)
 	}
+}
+
+func TestProjectNamesDoNotCollide(t *testing.T) {
+	base := t.TempDir()
+	left := filepath.Join(base, "a", "b-c")
+	right := filepath.Join(base, "a-b", "c")
+	for _, dir := range []string{left, right} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leftAbs, err := resolveCwd(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rightAbs, err := resolveCwd(right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if projectName(leftAbs) == projectName(rightAbs) {
+		t.Fatalf("project names collide: %s", projectName(leftAbs))
+	}
+	if legacyProjectName(leftAbs) != legacyProjectName(rightAbs) {
+		t.Fatalf("legacy names differ: %s vs %s", legacyProjectName(leftAbs), legacyProjectName(rightAbs))
+	}
+
+	home := t.TempDir()
+	open := func(dir, text string) {
+		t.Helper()
+		w, err := Open(home, dir, "m")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = w.Close() })
+		if err := w.Record(llm.Message{Role: "user", Content: llm.Text(text)}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open(left, "from left")
+	open(right, "from right")
+
+	// A newer transcript in the shared legacy directory belongs to the right-hand path.
+	legacyID := "20260101T000000Z-ffff"
+	legacyPath := writeSessionFile(t, home, legacyProjectName(rightAbs), legacyID, rightAbs, "legacy right")
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(legacyPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := Resume(home, left, "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = loaded.Writer.Close() })
+	if len(loaded.Messages) != 1 || loaded.Messages[0].Content.Text() != "from left" {
+		t.Fatalf("left latest %+v", loaded.Messages)
+	}
+	loaded, err = Resume(home, right, "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = loaded.Writer.Close() })
+	if len(loaded.Messages) != 1 || loaded.Messages[0].Content.Text() != "legacy right" {
+		t.Fatalf("right latest %+v", loaded.Messages)
+	}
+}
+
+func TestResumeOpensALegacyProjectDirectory(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "b-c")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := resolveCwd(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "20260101T000000Z-abcd"
+	writeSessionFile(t, home, legacyProjectName(resolved), id, resolved, "from legacy")
+
+	loaded, err := Resume(home, dir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = loaded.Writer.Close() })
+	if len(loaded.Messages) != 1 || loaded.Messages[0].Content.Text() != "from legacy" {
+		t.Fatalf("messages %+v", loaded.Messages)
+	}
+	listed, err := List(home, dir, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].ID != id {
+		t.Fatalf("list %+v", listed)
+	}
+}
+
+func writeSessionFile(t *testing.T, home, project, id, cwd, text string) string {
+	t.Helper()
+	dir := filepath.Join(home, ".co", "projects", project, "sessions", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	header := sessionHeader{
+		Type:    "session",
+		V:       version,
+		ID:      id,
+		Cwd:     cwd,
+		Model:   "m",
+		Started: time.Now().UTC().Format(time.RFC3339),
+	}
+	msg := messageRecord{
+		Type:    "message",
+		V:       version,
+		Seq:     1,
+		TS:      time.Now().UTC().Format(time.RFC3339Nano),
+		Message: llm.Message{Role: "user", Content: llm.Text(text)},
+	}
+	var buf bytes.Buffer
+	for _, rec := range []any{header, msg} {
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf.Write(raw)
+		buf.WriteByte('\n')
+	}
+	path := filepath.Join(dir, transcriptFile)
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func readLines(t *testing.T, path string) []string {

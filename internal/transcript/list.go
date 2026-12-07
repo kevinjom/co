@@ -41,8 +41,7 @@ func List(home, cwd string, limit int) ([]Summary, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, ".co", "projects", projectName(resolved), "sessions")
-	files, err := storedSessions(dir)
+	files, err := collectSessions(projectSessionDirs(home, resolved))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []Summary{}, nil
@@ -115,6 +114,45 @@ func storedSessions(dir string) ([]storedSession, error) {
 			path: path,
 			mod:  info.ModTime(),
 		})
+	}
+	slices.SortFunc(files, func(a, b storedSession) int {
+		if a.mod.Equal(b.mod) {
+			return strings.Compare(b.id, a.id)
+		}
+		if a.mod.After(b.mod) {
+			return -1
+		}
+		return 1
+	})
+	return files, nil
+}
+
+// collectSessions returns transcripts under dirs, newest first.
+// The first directory wins when the same id is stored in more than one.
+// A missing directory is skipped. The error is os.ErrNotExist only when every directory is missing.
+func collectSessions(dirs []string) ([]storedSession, error) {
+	seen := map[string]bool{}
+	files := []storedSession{}
+	saw := false
+	for _, dir := range dirs {
+		found, err := storedSessions(dir)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		saw = true
+		for _, item := range found {
+			if seen[item.id] {
+				continue
+			}
+			seen[item.id] = true
+			files = append(files, item)
+		}
+	}
+	if !saw {
+		return nil, os.ErrNotExist
 	}
 	slices.SortFunc(files, func(a, b storedSession) int {
 		if a.mod.Equal(b.mod) {

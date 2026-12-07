@@ -3,6 +3,7 @@ package transcript
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -66,9 +67,9 @@ func Resume(home, cwd, id string) (*Loaded, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, ".co", "projects", projectName(resolved), "sessions")
+	dirs := projectSessionDirs(home, resolved)
 	if id == "latest" {
-		id, err = latestID(dir)
+		id, err = latestID(dirs, resolved)
 		if err != nil {
 			return nil, err
 		}
@@ -77,7 +78,13 @@ func Resume(home, cwd, id string) (*Loaded, error) {
 		return nil, inputf("invalid session id %q", id)
 	}
 
-	path := filepath.Join(dir, id, transcriptFile)
+	path, err := transcriptPath(dirs, id)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, inputf("session %q not found", id)
+		}
+		return nil, fmt.Errorf("session history: %w", err)
+	}
 	file, err := os.OpenFile(path, os.O_RDWR, 0o600)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -277,18 +284,47 @@ func applyRecord(line []byte, parsed *parsedSession) (parsedSession, error) {
 	}
 }
 
-func latestID(dir string) (string, error) {
-	files, err := storedSessions(dir)
+func latestID(dirs []string, cwd string) (string, error) {
+	files, err := collectSessions(dirs)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", inputf("no session to resume")
 		}
 		return "", fmt.Errorf("session history: %w", err)
 	}
-	if len(files) == 0 {
-		return "", inputf("no session to resume")
+	for _, item := range files {
+		raw, err := os.ReadFile(item.path)
+		if err != nil {
+			return "", fmt.Errorf("session history: %w", err)
+		}
+		if _, err := parseSession(item.id, cwd, raw); err != nil {
+			var input *InputError
+			if errors.As(err, &input) {
+				continue
+			}
+			return "", err
+		}
+		return item.id, nil
 	}
-	return files[0].id, nil
+	return "", inputf("no session to resume")
+}
+
+func transcriptPath(dirs []string, id string) (string, error) {
+	for _, dir := range dirs {
+		path := filepath.Join(dir, id, transcriptFile)
+		info, err := os.Stat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return "", err
+		}
+		if info.IsDir() {
+			continue
+		}
+		return path, nil
+	}
+	return "", os.ErrNotExist
 }
 
 func validSessionID(id string) bool {

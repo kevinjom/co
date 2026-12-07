@@ -116,7 +116,7 @@ func Open(home, cwd, model string) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, ".co", "projects", projectName(resolved), "sessions", id)
+	dir := filepath.Join(projectSessionDirs(home, resolved)[0], id)
 	return &Writer{
 		path:    filepath.Join(dir, transcriptFile),
 		id:      id,
@@ -142,9 +142,41 @@ func resolveCwd(cwd string) (string, error) {
 	return abs, nil
 }
 
-// projectName is the absolute path with every separator replaced by "-".
+// projectName is one directory name for an absolute path.
+// A hyphen in the path is written as "--", and each separator as "-".
+// "/Users/a/b-c" and "/Users/a-b/c" stay distinct.
 func projectName(abs string) string {
+	var b strings.Builder
+	b.Grow(len(abs))
+	for i := 0; i < len(abs); i++ {
+		switch abs[i] {
+		case '-':
+			b.WriteString("--")
+		case os.PathSeparator:
+			b.WriteByte('-')
+		default:
+			b.WriteByte(abs[i])
+		}
+	}
+	return b.String()
+}
+
+// legacyProjectName is the older key, which replaced separators and left hyphens alone.
+// Sessions stored under it are still listed and resumed.
+func legacyProjectName(abs string) string {
 	return strings.ReplaceAll(abs, string(os.PathSeparator), "-")
+}
+
+// projectSessionDirs is the current sessions directory, then the legacy one when it differs.
+func projectSessionDirs(home, resolved string) []string {
+	base := filepath.Join(home, ".co", "projects")
+	current := projectName(resolved)
+	dirs := []string{filepath.Join(base, current, "sessions")}
+	legacy := legacyProjectName(resolved)
+	if legacy != current {
+		dirs = append(dirs, filepath.Join(base, legacy, "sessions"))
+	}
+	return dirs
 }
 
 // ID is the session id, also the name of the session directory.

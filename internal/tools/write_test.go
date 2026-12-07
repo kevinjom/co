@@ -292,6 +292,34 @@ func TestEditFile(t *testing.T) {
 		}
 	})
 
+	t.Run("matches a CRLF file from an LF snippet", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		full := filepath.Join(root, "note.txt")
+		const original = "keep\r\nOLD\r\nafter\r\n"
+		if err := os.WriteFile(full, []byte(original), 0o644); err != nil {
+			t.Fatalf("WriteFile failed: %v", err)
+		}
+
+		set := New(root)
+		if _, err := set.Run(t.Context(), "edit_file", map[string]any{
+			"path":       "note.txt",
+			"old_string": "OLD\nafter",
+			"new_string": "NEW\nafter",
+		}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		body, err := os.ReadFile(full)
+		if err != nil {
+			t.Fatalf("ReadFile failed: %v", err)
+		}
+		const wantBody = "keep\r\nNEW\r\nafter\r\n"
+		if string(body) != wantBody {
+			t.Fatalf("contents = %q, want %q", string(body), wantBody)
+		}
+	})
+
 	t.Run("follows symlink inside root", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()

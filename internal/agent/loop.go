@@ -292,8 +292,25 @@ func (s *Session) converse(ctx context.Context, observe Observer) (string, error
 	if err != nil {
 		return s.keepPartial(msg, err)
 	}
+	// A tool call here was not run. Storing it would leave the next request
+	// with an assistant tool call and no tool result, which the API rejects.
+	msg = finishWithoutTools(msg)
 	s.remember(msg, false)
 	return msg.Content.Text(), nil
+}
+
+const toolRoundLimit = "Tool round limit reached."
+
+// finishWithoutTools drops tool calls from the round that was sent with no tools.
+func finishWithoutTools(msg llm.Message) llm.Message {
+	if len(msg.ToolCalls) == 0 {
+		return msg
+	}
+	msg.ToolCalls = nil
+	if strings.TrimSpace(msg.Content.Text()) == "" {
+		msg.Content = llm.Text(toolRoundLimit)
+	}
+	return msg
 }
 
 func (s *Session) complete(ctx context.Context, defs []llm.Tool, observe Observer) (llm.Message, error) {

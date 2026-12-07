@@ -27,7 +27,7 @@ func createFileSchema() Schema {
 func editFileSchema() Schema {
 	return Schema{
 		Name:        "edit_file",
-		Description: "Replace one exact snippet in an existing file. old_string must appear once. Bytes outside that snippet stay unchanged. Fails when the file is missing or the snippet matches zero or more than one time.",
+		Description: "Replace one exact snippet in an existing file. old_string must appear once. A newline in old_string also matches a CRLF line ending. Bytes outside that snippet stay unchanged. Fails when the file is missing or the snippet matches zero or more than one time.",
 		Parameters: objectSchema(
 			map[string]any{
 				"path":       stringProp("File to edit, relative to the working directory."),
@@ -110,11 +110,10 @@ func (s *Set) editFile(_ context.Context, args map[string]any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("reading file: %w", err)
 	}
-	matches := strings.Count(string(data), old)
-	if matches != 1 {
-		return "", fmt.Errorf("old_string matched %d times", matches)
+	updated, err := replaceOnce(data, old, replacement)
+	if err != nil {
+		return "", err
 	}
-	updated := strings.Replace(string(data), old, replacement, 1)
 	if len(updated) > maxWriteBytes {
 		return "", fmt.Errorf("contents exceed %d bytes", maxWriteBytes)
 	}
@@ -122,6 +121,31 @@ func (s *Set) editFile(_ context.Context, args map[string]any) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("edited %s", path), nil
+}
+
+// replaceOnce replaces the single occurrence of old.
+// A snippet written with \n matches a file that stores those breaks as CRLF.
+// The replacement uses the file's line ending, and every other byte stays as it was.
+func replaceOnce(data []byte, old, replacement string) (string, error) {
+	file := string(data)
+	needle, insert := old, replacement
+	matches := strings.Count(file, needle)
+	if matches == 0 {
+		crlfNeedle, crlfInsert := toCRLF(old), toCRLF(replacement)
+		if crlfNeedle != old {
+			needle, insert = crlfNeedle, crlfInsert
+			matches = strings.Count(file, needle)
+		}
+	}
+	if matches != 1 {
+		return "", fmt.Errorf("old_string matched %d times", matches)
+	}
+	return strings.Replace(file, needle, insert, 1), nil
+}
+
+// toCRLF rewrites LF line endings as CRLF and leaves existing CRLF pairs alone.
+func toCRLF(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
 }
 
 func requiredPath(args map[string]any) (string, error) {

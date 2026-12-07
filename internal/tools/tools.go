@@ -131,7 +131,10 @@ func (s *Set) Run(ctx context.Context, name string, args map[string]any) (string
 		}
 		out, err := tool.run(ctx, args)
 		if err != nil {
-			return fmt.Sprintf("error: %s", err), err
+			if out == "" {
+				out = fmt.Sprintf("error: %s", err)
+			}
+			return out, err
 		}
 		return out, nil
 	}

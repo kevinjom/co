@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -11,7 +12,7 @@ import (
 func listDirSchema() Schema {
 	return Schema{
 		Name:        "list_dir",
-		Description: "List one directory level. Each entry is marked file or dir. Path defaults to the working directory.",
+		Description: "List one directory level. Each entry is marked file or dir. A symlink to a directory is marked dir. Path defaults to the working directory.",
 		Parameters: objectSchema(
 			map[string]any{
 				"path": stringProp("Directory to list, relative to the working directory. Defaults to ."),
@@ -51,10 +52,20 @@ func (s *Set) listDir(_ context.Context, args map[string]any) (string, error) {
 	fmt.Fprintf(&b, "entries: %d\n", len(entries))
 	for _, entry := range entries {
 		kind := "file"
-		if entry.IsDir() {
+		if entry.IsDir() || symlinkDir(full, entry) {
 			kind = "dir"
 		}
 		fmt.Fprintf(&b, "%s %s\n", kind, entry.Name())
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// symlinkDir reports a symlink whose target is a directory.
+// DirEntry.IsDir is false for every symlink, including one that points at a directory.
+func symlinkDir(dir string, entry os.DirEntry) bool {
+	if entry.Type()&os.ModeSymlink == 0 {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, entry.Name()))
+	return err == nil && info.IsDir()
 }

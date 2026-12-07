@@ -49,6 +49,38 @@ func TestListProjectFilesSkipsIgnoredPaths(t *testing.T) {
 	}
 }
 
+func TestListProjectFilesHonorsANestedNegation(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".gitignore", "*.log\n")
+	write("nested/.gitignore", "!keep.log\n")
+	write("nested/keep.log", "keep\n")
+	write("nested/drop.log", "drop\n")
+	write("drop.log", "drop\n")
+
+	got, err := listProjectFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		".gitignore",
+		"nested/.gitignore",
+		"nested/keep.log",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("files:\n%s", strings.Join(got, "\n"))
+	}
+}
+
 func TestListProjectFilesRejectsAFile(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "a.txt")

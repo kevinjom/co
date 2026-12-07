@@ -159,19 +159,33 @@ func runCommand(ctx context.Context, cmd *exec.Cmd) (string, error) {
 	pr.Close()
 	waitErr := cmd.Wait()
 	if err := ctx.Err(); err != nil {
-		return "", err
+		if readErr != nil && output == "" {
+			return "", err
+		}
+		return formatBash(exitCode(waitErr), output, truncated, err), err
 	}
 	if readErr != nil {
 		return "", fmt.Errorf("reading command output: %w", readErr)
 	}
 	if waitErr == nil {
-		return formatBash(0, output, truncated), nil
+		return formatBash(0, output, truncated, nil), nil
 	}
 	var exitErr *exec.ExitError
 	if errors.As(waitErr, &exitErr) {
-		return formatBash(exitErr.ExitCode(), output, truncated), nil
+		return formatBash(exitErr.ExitCode(), output, truncated, nil), nil
 	}
 	return "", fmt.Errorf("command: %w", waitErr)
+}
+
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	return -1
 }
 
 func readTail(r io.Reader, max int) (string, bool, error) {
@@ -204,11 +218,14 @@ func readTail(r io.Reader, max int) (string, bool, error) {
 	return string(buf), truncated, nil
 }
 
-func formatBash(code int, output string, truncated bool) string {
+func formatBash(code int, output string, truncated bool, stopped error) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "exit: %d\n", code)
 	if truncated {
 		b.WriteString("truncated: true\n")
+	}
+	if stopped != nil {
+		fmt.Fprintf(&b, "stopped: %s\n", stopped)
 	}
 	output = strings.TrimRight(output, "\n")
 	if output != "" {

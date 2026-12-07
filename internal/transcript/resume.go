@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/kevinjom/co/internal/llm"
 )
@@ -51,7 +50,7 @@ type Loaded struct {
 	MessageSkills [][]SavedSkill
 }
 
-// Resume opens home/.co/projects/<project>/sessions/<id>.jsonl for appending.
+// Resume opens home/.co/projects/<project>/sessions/<id>/transcript.jsonl for appending.
 // id may be "latest", which is the most recently modified session in this project.
 // A trailing partial line, from a crash during a write, is discarded.
 func Resume(home, cwd, id string) (*Loaded, error) {
@@ -78,7 +77,7 @@ func Resume(home, cwd, id string) (*Loaded, error) {
 		return nil, inputf("invalid session id %q", id)
 	}
 
-	path := filepath.Join(dir, id+".jsonl")
+	path := filepath.Join(dir, id, transcriptFile)
 	file, err := os.OpenFile(path, os.O_RDWR, 0o600)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -279,39 +278,17 @@ func applyRecord(line []byte, parsed *parsedSession) (parsedSession, error) {
 }
 
 func latestID(dir string) (string, error) {
-	entries, err := os.ReadDir(dir)
+	files, err := storedSessions(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", inputf("no session to resume")
 		}
 		return "", fmt.Errorf("session history: %w", err)
 	}
-	var best string
-	var bestTime time.Time
-	found := false
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return "", fmt.Errorf("session history: %w", err)
-		}
-		id := strings.TrimSuffix(name, ".jsonl")
-		if !validSessionID(id) {
-			continue
-		}
-		if !found || info.ModTime().After(bestTime) || (info.ModTime().Equal(bestTime) && id > best) {
-			found = true
-			best = id
-			bestTime = info.ModTime()
-		}
-	}
-	if !found {
+	if len(files) == 0 {
 		return "", inputf("no session to resume")
 	}
-	return best, nil
+	return files[0].id, nil
 }
 
 func validSessionID(id string) bool {

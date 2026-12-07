@@ -594,7 +594,7 @@ func TestNoHistoryWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*.jsonl"))
+	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*", "transcript.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -822,7 +822,7 @@ func TestSlashModelsSwitchesAndPersists(t *testing.T) {
 		t.Fatalf("config %s", data)
 	}
 
-	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*.jsonl"))
+	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*", "transcript.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -923,11 +923,11 @@ func TestExitPrintsResumeAndContinueKeepsTheSession(t *testing.T) {
 		t.Fatalf("second hint %q want %s", stderr, id)
 	}
 
-	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*.jsonl"))
+	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*", "transcript.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(matches) != 1 || filepath.Base(matches[0]) != id+".jsonl" {
+	if len(matches) != 1 || filepath.Base(filepath.Dir(matches[0])) != id {
 		t.Fatalf("session files %v id %s", matches, id)
 	}
 	text, err := os.ReadFile(matches[0])
@@ -1382,7 +1382,7 @@ func assertSessionRoles(t *testing.T, roles ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*.jsonl"))
+	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", "*", "transcript.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1640,7 +1640,7 @@ func seedSessions(t *testing.T, n int) []string {
 
 func sessionPath(t *testing.T, home, id string) string {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", id+".jsonl"))
+	matches, err := filepath.Glob(filepath.Join(home, ".co", "projects", "*", "sessions", id, "transcript.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}

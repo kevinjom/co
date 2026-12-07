@@ -51,15 +51,15 @@ When stdin or stdout is not a terminal, the prompt is `> ` on stderr. The answer
 
 ## Sessions
 
-Each directory gets its own transcripts:
+Each directory gets its own session transcripts:
 
 ```
-~/.co/projects/<project>/sessions/<id>.jsonl
+~/.co/projects/<project>/sessions/<id>/transcript.jsonl
 ```
 
-`<project>` is the absolute path with every separator replaced by `-`. The file is mode `0600` and is created on the first completed message, so quitting before that leaves nothing behind. Each session opened in the TUI gets its own file. `--resume latest` opens the most recently modified file for this directory as the first session. A trailing partial line, from a crash during a write, is dropped. The on-disk list below is not the TUI panel.
+`<project>` is the absolute path with every separator replaced by `-`. The transcript is mode `0600` and is created on the first completed message, so quitting before that leaves nothing behind. Each session opened in the TUI gets its own directory. `--resume latest` opens the most recently modified transcript for this directory as the first session. A trailing partial line, from a crash during a write, is dropped. The on-disk list below is not the TUI panel. A file at `sessions/<id>.jsonl` is not read.
 
-A picture pasted with `Ctrl+V` is stored in the session folder, not in the project directory:
+A picture pasted with `Ctrl+V` is stored in the session directory, not in the project directory:
 
 ```
 ~/.co/projects/<project>/sessions/<id>/images/<time>.png

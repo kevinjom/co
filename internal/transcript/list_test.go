@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -93,18 +94,19 @@ func TestListBreaksModTimeTiesByID(t *testing.T) {
 	first := writeSession(t, home, dir, "m", "one")
 	second := writeSession(t, home, dir, "m", "two")
 	when := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	low := filepath.Join(filepath.Dir(first.path), "a.jsonl")
-	high := filepath.Join(filepath.Dir(first.path), "b.jsonl")
-	if err := os.Rename(first.path, low); err != nil {
+	sessions := filepath.Dir(filepath.Dir(first.path))
+	low := filepath.Join(sessions, "a")
+	high := filepath.Join(sessions, "b")
+	if err := os.Rename(filepath.Dir(first.path), low); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(second.path, high); err != nil {
+	if err := os.Rename(filepath.Dir(second.path), high); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(low, when, when); err != nil {
+	if err := os.Chtimes(filepath.Join(low, transcriptFile), when, when); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(high, when, when); err != nil {
+	if err := os.Chtimes(filepath.Join(high, transcriptFile), when, when); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,23 +117,34 @@ func TestListBreaksModTimeTiesByID(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" {
 		t.Fatalf("sessions %+v", got)
 	}
+	loaded, err := Resume(home, dir, "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = loaded.Writer.Close() })
+	if loaded.Writer.ID() != "b" {
+		t.Fatalf("latest %s", loaded.Writer.ID())
+	}
 }
 
 func TestListSkipsACorruptFile(t *testing.T) {
 	home := t.TempDir()
 	dir := t.TempDir()
 	good := writeSession(t, home, dir, "m", "keep me")
-	dirPath := filepath.Dir(good.path)
+	dirPath := filepath.Dir(filepath.Dir(good.path))
 	if err := os.WriteFile(filepath.Join(dirPath, "notes.txt"), []byte("nope"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(dirPath, "subdir.jsonl"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dirPath, "bad id.jsonl"), []byte("{}\n"), 0o600); err != nil {
+	if err := os.Mkdir(filepath.Join(dirPath, "bad id"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dirPath, "broken.jsonl"), []byte("{"), 0o600); err != nil {
+	if err := os.Mkdir(filepath.Join(dirPath, "broken"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirPath, "broken", transcriptFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -149,6 +162,71 @@ func TestListSkipsACorruptFile(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "broken") {
 		t.Fatalf("log %q", logs.String())
+	}
+}
+
+func TestListOmitsADirectoryWithoutATranscript(t *testing.T) {
+	home := t.TempDir()
+	dir := t.TempDir()
+	good := writeSession(t, home, dir, "m", "keep me")
+	sessions := filepath.Dir(filepath.Dir(good.path))
+	id := "20260101T000000Z-abcd"
+	if err := os.MkdirAll(filepath.Join(sessions, id, "images"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(home, dir, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != good.ID() {
+		t.Fatalf("sessions %+v", got)
+	}
+	_, err = Resume(home, dir, id)
+	var input *InputError
+	if !errors.As(err, &input) || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("Resume err = %v", err)
+	}
+}
+
+func TestListLeavesAnOldTranscriptFile(t *testing.T) {
+	home := t.TempDir()
+	dir := t.TempDir()
+	good := writeSession(t, home, dir, "m", "keep me")
+	sessions := filepath.Dir(filepath.Dir(good.path))
+	id := "20260101T000000Z-old1"
+	oldPath := filepath.Join(sessions, id+".jsonl")
+	body := []byte("{\"type\":\"session\"}\n")
+	if err := os.WriteFile(oldPath, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(sessions, id, "images"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := List(home, dir, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != good.ID() {
+		t.Fatalf("sessions %+v", got)
+	}
+	gotBody, err := os.ReadFile(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotBody) != string(body) {
+		t.Fatalf("old transcript changed to %q", gotBody)
+	}
+	_, err = Resume(home, dir, id)
+	var input *InputError
+	if !errors.As(err, &input) || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("Resume err = %v", err)
+	}
+	gotBody, err = os.ReadFile(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotBody) != string(body) {
+		t.Fatalf("resume changed old transcript to %q", gotBody)
 	}
 }
 

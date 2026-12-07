@@ -171,7 +171,7 @@ func TestProjectNameFollowsSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Dir(real.path) != filepath.Dir(via.path) {
+	if filepath.Dir(filepath.Dir(real.path)) != filepath.Dir(filepath.Dir(via.path)) {
 		t.Fatalf("real %s link %s", real.path, via.path)
 	}
 }
@@ -269,6 +269,9 @@ func TestResumeAppendsWithoutRewritingTheHeader(t *testing.T) {
 	loaded, err := Resume(home, dir, w.ID()+".jsonl")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if loaded.Writer.path != w.path {
+		t.Fatalf("opened %s want %s", loaded.Writer.path, w.path)
 	}
 	if loaded.Model != "openrouter/qwen/qwen3-coder" {
 		t.Fatalf("model %q", loaded.Model)
@@ -673,6 +676,37 @@ func TestResumeRestoresUsage(t *testing.T) {
 	}
 }
 
+func TestSessionDirectoriesArePrivate(t *testing.T) {
+	home := t.TempDir()
+	dir := t.TempDir()
+	w, err := Open(home, dir, "test-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	if err := w.Record(llm.Message{Role: "user", Content: llm.Text("hi")}, false); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(w.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("transcript mode %o", info.Mode().Perm())
+	}
+	session := filepath.Dir(w.path)
+	sessions := filepath.Dir(session)
+	for _, path := range []string{session, sessions} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o700 {
+			t.Fatalf("%s mode %o", path, info.Mode().Perm())
+		}
+	}
+}
+
 func TestSessionDirSitsBesideTheTranscript(t *testing.T) {
 	home := t.TempDir()
 	dir := t.TempDir()
@@ -702,6 +736,9 @@ func TestSessionDirSitsBesideTheTranscript(t *testing.T) {
 	}
 	if filepath.Base(got) != imageDirName || filepath.Base(filepath.Dir(got)) != w.ID() {
 		t.Fatalf("session dir %q is not %s of session %q", got, imageDirName, w.ID())
+	}
+	if w.path != filepath.Join(filepath.Dir(got), transcriptFile) {
+		t.Fatalf("transcript %s is not beside %s", w.path, got)
 	}
 }
 

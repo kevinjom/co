@@ -20,6 +20,7 @@ const (
 	KindSkill
 	KindStats
 	KindCompact
+	KindReasoningEffort
 	KindError
 )
 
@@ -31,18 +32,19 @@ type Parsed struct {
 }
 
 const (
-	cmdModels   = "/models"
-	cmdConnect  = "/connect"
-	cmdNew      = "/new"
-	cmdSessions = "/sessions"
-	cmdTheme    = "/theme"
-	cmdSkill    = "/skill"
-	cmdStats    = "/stats"
-	cmdCompact  = "/compact"
+	cmdModels          = "/models"
+	cmdConnect         = "/connect"
+	cmdNew             = "/new"
+	cmdSessions        = "/sessions"
+	cmdTheme           = "/theme"
+	cmdSkill           = "/skill"
+	cmdStats           = "/stats"
+	cmdCompact         = "/compact"
+	cmdReasoningEffort = "/reasoning-effort"
 )
 
 func slashCommands() []string {
-	return []string{cmdModels, cmdConnect, cmdNew, cmdSessions, cmdStats, cmdCompact, cmdTheme, cmdSkill}
+	return []string{cmdModels, cmdConnect, cmdNew, cmdSessions, cmdStats, cmdCompact, cmdReasoningEffort, cmdTheme, cmdSkill}
 }
 
 // Parse classifies a line before it can become a chat turn.
@@ -53,6 +55,7 @@ func slashCommands() []string {
 // /new starts another session. /sessions lists the open ones.
 // /theme lists palettes. /theme <name> selects one.
 // /stats prints counts for the current session.
+// /reasoning-effort prints the level. /reasoning-effort <level> sets it for this session.
 // /compact summarizes the conversation the model is using.
 // exit and quit leave the session.
 func Parse(line string, skills []string) Parsed {
@@ -100,6 +103,11 @@ func Parse(line string, skills []string) Parsed {
 			return Parsed{Kind: KindError, Err: errors.New("usage: /compact")}
 		}
 		return Parsed{Kind: KindCompact}
+	case cmdReasoningEffort:
+		if strings.ContainsAny(arg, " \t") {
+			return Parsed{Kind: KindError, Err: errors.New("usage: /reasoning-effort [level]")}
+		}
+		return Parsed{Kind: KindReasoningEffort, Arg: arg}
 	case cmdSkill:
 		if arg == "" {
 			return Parsed{Kind: KindSkill}

@@ -57,7 +57,7 @@ func inputChrome(focused bool, th theme) lipgloss.Style {
 }
 
 func (m *model) headerLine() string {
-	label := m.shownModel()
+	label := m.modelLabel()
 	if label == "" {
 		label = "no model"
 	}
@@ -97,6 +97,8 @@ func (m *model) statusLine() string {
 		left = m.theme.dim.Render("choose a provider")
 	case m.mode == modeThemes:
 		left = m.theme.dim.Render("choose a theme")
+	case m.mode == modeReasoning:
+		left = m.theme.dim.Render("choose a reasoning effort")
 	case m.mode == modeSkills:
 		left = m.theme.dim.Render("choose a skill")
 	case m.mode == modeConnect:
@@ -104,7 +106,7 @@ func (m *model) statusLine() string {
 	case !m.viewport.AtBottom():
 		left = m.theme.dim.Render("pgdn to follow")
 	}
-	right := m.theme.dim.Render(m.shownModel())
+	right := m.theme.dim.Render(m.modelLabel())
 	return joinSides(m.usableWidth(), left, right)
 }
 
@@ -201,9 +203,10 @@ func (m *model) helpLine() string {
 		text = "enter select  ·  / commands  ·  esc quit  ·  up/down move"
 	case m.mode == modeProviders && m.session() == nil,
 		m.mode == modeSessions && m.session() == nil,
-		m.mode == modeThemes && m.session() == nil:
+		m.mode == modeThemes && m.session() == nil,
+		m.mode == modeReasoning && m.session() == nil:
 		text = "enter select  ·  esc back  ·  up/down move"
-	case m.mode == modeModels || m.mode == modeProviders || m.mode == modeSessions || m.mode == modeThemes:
+	case m.mode == modeModels || m.mode == modeProviders || m.mode == modeSessions || m.mode == modeThemes || m.mode == modeReasoning:
 		text = "enter select  ·  esc close  ·  up/down move"
 	case m.mode == modeConnect && m.session() == nil:
 		text = "enter save  ·  esc back"

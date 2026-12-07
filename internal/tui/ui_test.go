@@ -873,6 +873,48 @@ func TestStatsPrintsSessionCounts(t *testing.T) {
 	}
 }
 
+func TestReasoningEffortCommand(t *testing.T) {
+	m := newTestModel(t)
+	if header := ansi.Strip(m.headerLine()); !strings.Contains(header, "test-model  high") {
+		t.Fatalf("header %q", header)
+	}
+
+	m.input.SetValue("/reasoning-effort")
+	updated, cmd := m.Update(press(tea.KeyEnter, 0))
+	got := updated.(*model)
+	if cmd != nil || got.mode != modeReasoning || got.tab().busy {
+		t.Fatalf("mode %d busy %v", got.mode, got.tab().busy)
+	}
+	view := ansi.Strip(got.View().Content)
+	for _, want := range []string{"choose a reasoning effort", "low", "medium", "> high", "test-model  high"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q in %q", want, view)
+		}
+	}
+
+	updated, _ = got.Update(press(tea.KeyUp, 0))
+	updated, cmd = updated.Update(press(tea.KeyEnter, 0))
+	got = updated.(*model)
+	if cmd == nil || got.mode != modeChat || got.session().ReasoningEffort() != "medium" {
+		t.Fatalf("level %q mode %d", got.session().ReasoningEffort(), got.mode)
+	}
+	plain := ansi.Strip(got.View().Content)
+	if !strings.Contains(plain, "reasoning effort medium") || !strings.Contains(plain, "test-model  medium") {
+		t.Fatalf("view %q", plain)
+	}
+
+	got.input.SetValue("/reasoning-effort low")
+	updated, _ = got.Update(press(tea.KeyEnter, 0))
+	got = updated.(*model)
+	plain = ansi.Strip(got.View().Content)
+	if got.session().ReasoningEffort() != "low" || !strings.Contains(plain, "test-model  low") {
+		t.Fatalf("level %q view %q", got.session().ReasoningEffort(), plain)
+	}
+	if strings.Contains(ansi.Strip(got.renderTranscript()), "❯ /reasoning-effort") {
+		t.Fatal("command was sent as a chat turn")
+	}
+}
+
 func TestStatsNeedsASession(t *testing.T) {
 	m := newTestModel(t)
 	m.tab().session = nil

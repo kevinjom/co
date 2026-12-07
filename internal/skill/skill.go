@@ -46,13 +46,14 @@ type frontmatter struct {
 
 // reserved names are built-in slash commands, without the leading slash.
 var reserved = map[string]bool{
-	"models":   true,
-	"connect":  true,
-	"new":      true,
-	"sessions": true,
-	"theme":    true,
-	"skill":    true,
-	"compact":  true,
+	"models":           true,
+	"connect":          true,
+	"new":              true,
+	"sessions":         true,
+	"theme":            true,
+	"skill":            true,
+	"compact":          true,
+	"reasoning-effort": true,
 }
 
 // Load reads skills from <cwd>/.agents/skills and <home>/.co/skills.

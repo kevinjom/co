@@ -10,14 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/kevinjom/co/internal/llm"
 )
 
 const maxResponseBytes = 8 << 20
-
-// defaultReasoningEffort is sent as reasoning_effort on every chat request.
-const defaultReasoningEffort = "high"
 
 // Client talks to one OpenAI-compatible chat endpoint.
 type Client struct {
@@ -25,6 +23,9 @@ type Client struct {
 	apiKey  string
 	compat  llm.Compat
 	http    *http.Client
+
+	mu     sync.Mutex
+	effort string
 }
 
 var _ llm.Chatter = (*Client)(nil)
@@ -41,12 +42,38 @@ func New(baseURL string) *Client {
 
 // NewEndpoint returns a client for one provider endpoint.
 func NewEndpoint(baseURL, apiKey string, compat llm.Compat) *Client {
-	return &Client{
+	c := &Client{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		apiKey:  apiKey,
 		compat:  compat,
 		http:    &http.Client{},
 	}
+	if compat.ReasoningEffort {
+		c.effort = llm.DefaultReasoningEffort
+	}
+	return c
+}
+
+// SetReasoningEffort changes the level sent on later requests.
+// A provider that does not send reasoning_effort keeps omitting the field.
+// An empty level is ignored.
+func (c *Client) SetReasoningEffort(level string) {
+	if c == nil || !c.compat.ReasoningEffort {
+		return
+	}
+	level = strings.TrimSpace(level)
+	if level == "" {
+		return
+	}
+	c.mu.Lock()
+	c.effort = level
+	c.mu.Unlock()
+}
+
+func (c *Client) reasoningEffort() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.effort
 }
 
 type chatRequest struct {

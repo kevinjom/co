@@ -42,6 +42,7 @@ type Session struct {
 	msgMu         sync.Mutex
 	title         string
 	onTitle       func(string)
+	effort        string
 }
 
 // NewSession starts a conversation rooted at cwd.
@@ -49,7 +50,7 @@ type Session struct {
 func NewSession(client llm.Chatter, model, cwd string, recorder Recorder) *Session {
 	set := tools.New(cwd)
 	agentsmd := loadAgentsmd(cwd)
-	return &Session{
+	session := &Session{
 		client:        client,
 		model:         model,
 		cwd:           cwd,
@@ -59,6 +60,7 @@ func NewSession(client llm.Chatter, model, cwd string, recorder Recorder) *Sessi
 		maxToolRounds: config.DefaultMaxToolRounds,
 		attached:      [][]skill.Skill{nil},
 		agentsmd:      agentsmd,
+		effort:        llm.DefaultReasoningEffort,
 		messages: []llm.Message{
 			{
 				Role:    "system",
@@ -66,6 +68,8 @@ func NewSession(client llm.Chatter, model, cwd string, recorder Recorder) *Sessi
 			},
 		},
 	}
+	session.pushEffort()
+	return session
 }
 
 // EnableLSP adds the read-only language-server tools and tells the model to prefer them.
@@ -112,9 +116,56 @@ func (s *Session) SetAsker(ask tools.Asker) {
 
 // SetModel points later turns at a different endpoint and wire model id.
 // The message list is left as it is.
+// The session's reasoning effort is applied to the new client.
 func (s *Session) SetModel(client llm.Chatter, model string) {
 	s.client = client
 	s.model = model
+	s.pushEffort()
+}
+
+// ReasoningEffort is the level later requests send when the provider accepts one.
+func (s *Session) ReasoningEffort() string {
+	if s == nil {
+		return llm.DefaultReasoningEffort
+	}
+	s.msgMu.Lock()
+	defer s.msgMu.Unlock()
+	if s.effort == "" {
+		return llm.DefaultReasoningEffort
+	}
+	return s.effort
+}
+
+// SetReasoningEffort chooses the level for later requests in this session.
+// An empty level is ignored. The next launch starts at the default again.
+func (s *Session) SetReasoningEffort(level string) {
+	if s == nil {
+		return
+	}
+	level = strings.TrimSpace(level)
+	if level == "" {
+		return
+	}
+	s.msgMu.Lock()
+	s.effort = level
+	s.msgMu.Unlock()
+	s.pushEffort()
+}
+
+// effortSetter is a chat client that can change its reasoning_effort level.
+type effortSetter interface {
+	SetReasoningEffort(level string)
+}
+
+func (s *Session) pushEffort() {
+	if s == nil || s.client == nil {
+		return
+	}
+	setter, ok := s.client.(effortSetter)
+	if !ok {
+		return
+	}
+	setter.SetReasoningEffort(s.ReasoningEffort())
 }
 
 // Model is the wire model id for later turns.

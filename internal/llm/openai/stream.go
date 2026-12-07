@@ -36,8 +36,8 @@ func (c *Client) ChatStream(
 		Stream:        true,
 		StreamOptions: &streamOptions{IncludeUsage: true},
 	}
-	if c.compat.ReasoningEffort {
-		payload.ReasoningEffort = defaultReasoningEffort
+	if effort := c.reasoningEffort(); effort != "" {
+		payload.ReasoningEffort = effort
 	}
 	msg, err := c.stream(ctx, payload, onChunk)
 	// Ollama maps reasoning_effort onto thinking and rejects models that lack it,

@@ -63,6 +63,10 @@ func saveImage(dir string, data []byte) (string, error) {
 			os.Remove(full)
 			return "", fmt.Errorf("writing picture: %w", cerr)
 		}
+		if err := os.Chmod(full, 0o600); err != nil {
+			os.Remove(full)
+			return "", fmt.Errorf("writing picture: %w", err)
+		}
 		return name, nil
 	}
 	return "", fmt.Errorf("writing picture: too many in one second")

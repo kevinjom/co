@@ -22,6 +22,9 @@ const version = 1
 // imageDirName is the folder of pasted pictures inside a session directory.
 const imageDirName = "images"
 
+// transcriptFile is the session transcript. The session id is the directory name.
+const transcriptFile = "transcript.jsonl"
+
 // ImageRef matches one pasted picture name, the whole token.
 // The name is the local time it was saved, YYYYMMDD-HHMMSS.png, plus -N when
 // two pictures land in the same second. A project path is not a match, even
@@ -113,9 +116,9 @@ func Open(home, cwd, model string) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(home, ".co", "projects", projectName(resolved), "sessions")
+	dir := filepath.Join(home, ".co", "projects", projectName(resolved), "sessions", id)
 	return &Writer{
-		path:    filepath.Join(dir, id+".jsonl"),
+		path:    filepath.Join(dir, transcriptFile),
 		id:      id,
 		cwd:     resolved,
 		model:   model,
@@ -144,7 +147,7 @@ func projectName(abs string) string {
 	return strings.ReplaceAll(abs, string(os.PathSeparator), "-")
 }
 
-// ID is the session id, also the file name without .jsonl.
+// ID is the session id, also the name of the session directory.
 func (w *Writer) ID() string {
 	if w == nil {
 		return ""
@@ -152,14 +155,14 @@ func (w *Writer) ID() string {
 	return w.id
 }
 
-// SessionDir is where a session's pasted pictures live, next to its transcript:
+// SessionDir is where a session's pasted pictures live, beside its transcript:
 // ~/.co/projects/<project>/sessions/<id>/images.
 // The project directory stays clean, so a picture is not a project file.
 func (w *Writer) SessionDir() string {
 	if w == nil {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(w.path), w.id, imageDirName)
+	return filepath.Join(filepath.Dir(w.path), imageDirName)
 }
 
 // Persisted reports that the transcript file exists.
@@ -322,6 +325,9 @@ func (w *Writer) ensure() error {
 		return err
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(filepath.Dir(dir), 0o700); err != nil {
 		return err
 	}
 	file, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)

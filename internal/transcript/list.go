@@ -28,7 +28,7 @@ type Summary struct {
 }
 
 // List returns up to limit saved sessions for cwd, newest first.
-// Newest is the most recently modified file, the same session resume latest opens.
+// Newest is the most recently modified transcript, the same session resume latest opens.
 // A missing sessions directory is an empty list.
 func List(home, cwd string, limit int) ([]Summary, error) {
 	if strings.TrimSpace(home) == "" {
@@ -42,7 +42,7 @@ func List(home, cwd string, limit int) ([]Summary, error) {
 		return nil, err
 	}
 	dir := filepath.Join(home, ".co", "projects", projectName(resolved), "sessions")
-	entries, err := os.ReadDir(dir)
+	files, err := storedSessions(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []Summary{}, nil
@@ -50,43 +50,8 @@ func List(home, cwd string, limit int) ([]Summary, error) {
 		return nil, fmt.Errorf("session history: %w", err)
 	}
 
-	type candidate struct {
-		id   string
-		path string
-		mod  time.Time
-	}
-	candidates := []candidate{}
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".jsonl") {
-			continue
-		}
-		id := strings.TrimSuffix(name, ".jsonl")
-		if !validSessionID(id) {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return nil, fmt.Errorf("session history: %w", err)
-		}
-		candidates = append(candidates, candidate{
-			id:   id,
-			path: filepath.Join(dir, name),
-			mod:  info.ModTime(),
-		})
-	}
-	slices.SortFunc(candidates, func(a, b candidate) int {
-		if a.mod.Equal(b.mod) {
-			return strings.Compare(b.id, a.id)
-		}
-		if a.mod.After(b.mod) {
-			return -1
-		}
-		return 1
-	})
-
 	summaries := []Summary{}
-	for _, item := range candidates {
+	for _, item := range files {
 		if len(summaries) == limit {
 			break
 		}
@@ -107,6 +72,60 @@ func List(home, cwd string, limit int) ([]Summary, error) {
 		summaries = append(summaries, summary)
 	}
 	return summaries, nil
+}
+
+// storedSession is one transcript on disk.
+// mod is the transcript file's modification time, not the directory's.
+type storedSession struct {
+	id   string
+	path string
+	mod  time.Time
+}
+
+// storedSessions returns transcripts in dir, newest first.
+// A session is a child directory with a valid id and a transcript.jsonl file.
+// A directory without that file is skipped. Equal modification times order the greater id first.
+func storedSessions(dir string) ([]storedSession, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	files := []storedSession{}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		id := entry.Name()
+		if !validSessionID(id) {
+			continue
+		}
+		path := filepath.Join(dir, id, transcriptFile)
+		info, err := os.Stat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		if info.IsDir() {
+			continue
+		}
+		files = append(files, storedSession{
+			id:   id,
+			path: path,
+			mod:  info.ModTime(),
+		})
+	}
+	slices.SortFunc(files, func(a, b storedSession) int {
+		if a.mod.Equal(b.mod) {
+			return strings.Compare(b.id, a.id)
+		}
+		if a.mod.After(b.mod) {
+			return -1
+		}
+		return 1
+	})
+	return files, nil
 }
 
 func readSummary(path, id, cwd string, updated time.Time) (Summary, error) {

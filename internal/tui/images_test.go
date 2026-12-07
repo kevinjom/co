@@ -35,6 +35,13 @@ func TestSaveImageWritesUnderTheSessionDir(t *testing.T) {
 	if string(raw) != "pixels" {
 		t.Fatalf("body %q", raw)
 	}
+	info, err := os.Stat(filepath.Join(dir, ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("picture mode %o", info.Mode().Perm())
+	}
 }
 
 func TestSaveImageAvoidsANameTaken(t *testing.T) {

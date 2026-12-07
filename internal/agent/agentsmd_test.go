@@ -140,9 +140,8 @@ func TestLoadAgentsmd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			cwd := tt.setup(t, t.TempDir())
-			got := loadAgentsmd(cwd)
-			if got != tt.want {
-				t.Fatalf("loadAgentsmd() = %q, want %q", got, tt.want)
+			if got := loadAgentsmd(cwd); got != tt.want {
+				t.Errorf("loadAgentsmd(%s) = %q, want %q", cwd, got, tt.want)
 			}
 		})
 	}
@@ -159,39 +158,17 @@ func TestSessionKeepsAgentsmd(t *testing.T) {
 
 	session := NewSession(openai.New("http://127.0.0.1:1"), "m", repo, nil)
 	session.SetCatalog(skill.Load(repo, t.TempDir()))
-	session.EnableLSP(idleLanguage{})
 
 	prompt := session.Messages()[0].Content.Text()
-	want := agentsmdBlock("run go test", agentsmdFile)
-	if !strings.Contains(prompt, want) {
-		t.Fatalf("prompt missing project instructions\n%s", prompt)
-	}
+	block := agentsmdBlock("run go test", agentsmdFile)
 	rules := strings.Index(prompt, "Do not use bash to create or edit source files.")
-	project := strings.Index(prompt, "Project instructions from "+agentsmdFile+":")
 	skillLine := strings.Index(prompt, "grilling: Grill a plan.")
-	if rules < 0 || project < 0 || skillLine < 0 || rules > project || skillLine > project {
-		t.Fatalf("prompt order rules=%d skill=%d project=%d\n%s", rules, skillLine, project, prompt)
+	project := strings.Index(prompt, block)
+	if !strings.Contains(prompt, block) || rules < 0 || skillLine < 0 || project < 0 {
+		t.Fatalf("prompt is missing the rules, the skill, or the project instructions:\n%s", prompt)
 	}
-}
-
-func mkdirGit(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func writeAgentsmd(t *testing.T, path, body string) {
-	t.Helper()
-	writeAgentsmdBytes(t, path, []byte(body))
-}
-
-func writeAgentsmdBytes(t *testing.T, path string, body []byte) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, body, 0o644); err != nil {
-		t.Fatal(err)
+	if rules > project || skillLine > project {
+		t.Fatalf("the project instructions must come last, rules=%d skill=%d project=%d:\n%s",
+			rules, skillLine, project, prompt)
 	}
 }

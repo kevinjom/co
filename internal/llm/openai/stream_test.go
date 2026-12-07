@@ -70,7 +70,7 @@ func TestChatStreamSendsDeltas(t *testing.T) {
 			return
 		}
 		sawStream = payload.Stream
-		if payload.ReasoningEffort != "low" {
+		if payload.ReasoningEffort != "high" {
 			t.Errorf("reasoning_effort %q", payload.ReasoningEffort)
 		}
 		writeSSE(w, contentChunk("hel"), contentChunk(""), contentChunk("lo"))
@@ -308,7 +308,7 @@ func TestChatStreamRetriesWhenThinkingUnsupported(t *testing.T) {
 	if msg.Content.Text() != "ok" {
 		t.Fatalf("content %q", msg.Content.Text())
 	}
-	if len(efforts) != 2 || efforts[0] != "low" || efforts[1] != "" {
+	if len(efforts) != 2 || efforts[0] != "high" || efforts[1] != "" {
 		t.Fatalf("efforts %q", efforts)
 	}
 }

@@ -676,6 +676,16 @@ func TestResumeRestoresUsage(t *testing.T) {
 func TestSessionDirSitsBesideTheTranscript(t *testing.T) {
 	home := t.TempDir()
 	dir := t.TempDir()
+	// Open resolves symlinks, so the project key follows the resolved path.
+	// macOS temp dirs live under /var, which is a symlink to /private/var.
+	home, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	w, err := Open(home, dir, "test-model")
 	if err != nil {
 		t.Fatal(err)

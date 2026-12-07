@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,312 +11,417 @@ import (
 	"github.com/kevinjom/co/internal/transcript"
 )
 
-func TestCompactReplacesContextAndKeepsHistory(t *testing.T) {
-	chat := &replayChat{replies: []llm.Message{
-		{Role: "assistant", Content: llm.Text("noted")},
-		{Role: "assistant", Content: llm.Text("Keep the file list task.")},
-		{Role: "assistant", Content: llm.Text("still going")},
-		{Role: "assistant", Content: llm.Text("Now they want to continue.")},
-	}}
-	home := t.TempDir()
-	dir := t.TempDir()
-	session := NewSession(chat, "m", dir, nil)
-	if _, err := session.Turn(t.Context(), "list files", nil); err != nil {
-		t.Fatal(err)
-	}
-	summary, err := session.Compact(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if summary != "Keep the file list task." {
-		t.Fatalf("summary %q", summary)
-	}
-	assertMessages(t, session.Messages(), []llm.Message{
-		{Role: "user", Content: llm.Text("list files")},
-		{Role: "assistant", Content: llm.Text("noted")},
-		{Role: SummaryRole, Content: llm.Text("Keep the file list task.")},
-	})
-	if strings.Contains(joined(session.Messages()), compactInstruction) {
-		t.Fatal("summary request was stored")
-	}
-	first := chat.got[1]
-	if !first.toolsNil {
-		t.Fatal("summary request included tools")
-	}
-	if !strings.Contains(joined(first.messages), "list files") || !strings.Contains(joined(first.messages), compactInstruction) {
-		t.Fatalf("summary request %+v", first.messages)
-	}
-	if first.messages[len(first.messages)-1].Content.Text() != compactInstruction {
-		t.Fatalf("instruction %+v", first.messages[len(first.messages)-1])
-	}
+func TestCompact(t *testing.T) {
+	t.Parallel()
 
-	if _, err := session.Turn(t.Context(), "continue", nil); err != nil {
-		t.Fatal(err)
-	}
-	follow := chat.got[2]
-	if strings.Contains(joined(follow.messages), "list files") || strings.Contains(joined(follow.messages), "noted") {
-		t.Fatalf("follow-up sent the summarized turns %+v", follow.messages)
-	}
-	if !strings.Contains(joined(follow.messages), summaryPrefix+"Keep the file list task.") {
-		t.Fatalf("follow-up missed the summary %+v", follow.messages)
-	}
-	if follow.messages[len(follow.messages)-1].Content.Text() != "continue" {
-		t.Fatalf("follow-up tail %+v", follow.messages[len(follow.messages)-1])
-	}
+	t.Run("replaces the context and keeps the history", func(t *testing.T) {
+		chat := &scriptChat{replies: []llm.Message{
+			{Role: "assistant", Content: llm.Text("noted")},
+			{Role: "assistant", Content: llm.Text("Keep the file list task.")},
+			{Role: "assistant", Content: llm.Text("still going")},
+			{Role: "assistant", Content: llm.Text("Now they want to continue.")},
+		}}
+		dir := t.TempDir()
+		session := NewSession(chat, "m", dir, nil)
 
-	if _, err := session.Compact(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	again := chat.got[3]
-	if strings.Contains(joined(again.messages), "list files") || strings.Contains(joined(again.messages), "noted") {
-		t.Fatalf("second summary saw the original turns %+v", again.messages)
-	}
-	if !strings.Contains(joined(again.messages), "Keep the file list task.") || !strings.Contains(joined(again.messages), "continue") {
-		t.Fatalf("second summary missed the current context %+v", again.messages)
-	}
-	if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
-		t.Fatalf("third compact: %v", err)
-	}
-	if len(chat.got) != 4 {
-		t.Fatalf("calls %d", len(chat.got))
-	}
-
-	kept := append([]llm.Message{}, session.Messages()...)
-	writer, err := transcript.Open(home, dir, "m")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, msg := range kept[1:] {
-		if err := writer.Record(msg, false); err != nil {
+		if _, err := session.Turn(t.Context(), "list files", nil); err != nil {
 			t.Fatal(err)
 		}
+		summary, err := session.Compact(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if summary != "Keep the file list task." {
+			t.Fatalf("summary %q", summary)
+		}
+		assertConversation(t, session.Messages(), []llm.Message{
+			{Role: "user", Content: llm.Text("list files")},
+			{Role: "assistant", Content: llm.Text("noted")},
+			{Role: SummaryRole, Content: llm.Text("Keep the file list task.")},
+		})
+		if strings.Contains(joined(session.Messages()), compactInstruction) {
+			t.Fatal("the summary request was stored in the session")
+		}
+
+		// The summary call is the only model call so far, it carries no tools,
+		// and it ends with the instruction.
+		first := chat.request(t, 1)
+		if !chat.toolsNil[1] {
+			t.Fatal("the summary request included the tools")
+		}
+		if last := first[len(first)-1].Content.Text(); last != compactInstruction {
+			t.Fatalf("the summary request must end with the instruction, got %q", last)
+		}
+		if !strings.Contains(joined(first), "list files") {
+			t.Fatalf("the summary request left out the conversation:\n%s", joined(first))
+		}
+
+		if _, err := session.Turn(t.Context(), "continue", nil); err != nil {
+			t.Fatal(err)
+		}
+		follow := chat.last(t)
+		if strings.Contains(joined(follow), "list files") || strings.Contains(joined(follow), "noted") {
+			t.Fatalf("the follow-up sent the summarized turns:\n%s", joined(follow))
+		}
+		if !strings.Contains(joined(follow), summaryPrefix+"Keep the file list task.") {
+			t.Fatalf("the follow-up missed the summary:\n%s", joined(follow))
+		}
+		if want := "continue"; follow[len(follow)-1].Content.Text() != want {
+			t.Fatalf("the follow-up tail is %q, want %q", follow[len(follow)-1].Content.Text(), want)
+		}
+
+		if _, err := session.Compact(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		again := chat.last(t)
+		if strings.Contains(joined(again), "list files") || strings.Contains(joined(again), "noted") {
+			t.Fatalf("the second summary saw the original turns:\n%s", joined(again))
+		}
+		if !strings.Contains(joined(again), "Keep the file list task.") ||
+			!strings.Contains(joined(again), "continue") {
+			t.Fatalf("the second summary missed the current context:\n%s", joined(again))
+		}
+
+		if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
+			t.Fatalf("a third compact with nothing new: %v", err)
+		}
+		if got := chat.calls(t); got != 4 {
+			t.Fatalf("the model was called %d times, want 4", got)
+		}
+	})
+
+	t.Run("refuses an empty session", func(t *testing.T) {
+		chat := &scriptChat{}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+
+		_, err := session.Compact(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "nothing to compact") {
+			t.Fatalf("err = %v, want nothing to compact", err)
+		}
+		if got := chat.calls(t); got != 0 {
+			t.Fatalf("the model was called %d times, want none", got)
+		}
+		assertConversation(t, session.Messages(), nil)
+	})
+
+	t.Run("refuses a nil client", func(t *testing.T) {
+		session := NewSession(nil, "m", t.TempDir(), nil)
+		if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
+			t.Fatalf("err = %v, want nothing to compact", err)
+		}
+	})
+
+	t.Run("refuses an open tool round", func(t *testing.T) {
+		chat := &scriptChat{}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+		session.Restore([]llm.Message{
+			{Role: "user", Content: llm.Text("go")},
+			{Role: "assistant", ToolCalls: []llm.ToolCall{{
+				ID:       "c1",
+				Function: llm.FunctionCall{Name: "list_dir"},
+			}}},
+		})
+
+		_, err := session.Compact(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "wait for the turn to finish") {
+			t.Fatalf("err = %v, want wait for the turn to finish", err)
+		}
+		if got := chat.calls(t); got != 0 {
+			t.Fatalf("the model was called %d times, want none", got)
+		}
+	})
+
+	t.Run("drops a failed summary", func(t *testing.T) {
+		chat := &scriptChat{err: errors.New("offline")}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+		session.Restore([]llm.Message{
+			{Role: "user", Content: llm.Text("hi")},
+			{Role: "assistant", Content: llm.Text("hello")},
+		})
+
+		_, err := session.Compact(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "offline") {
+			t.Fatalf("err = %v, want offline", err)
+		}
+		assertConversation(t, session.Messages(), []llm.Message{
+			{Role: "user", Content: llm.Text("hi")},
+			{Role: "assistant", Content: llm.Text("hello")},
+		})
+	})
+
+	t.Run("drops an empty summary", func(t *testing.T) {
+		chat := &scriptChat{replies: []llm.Message{
+			{Role: "assistant", Content: llm.Text("  \n")},
+		}}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+		session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
+
+		_, err := session.Compact(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "empty summary") {
+			t.Fatalf("err = %v, want empty summary", err)
+		}
+		assertConversation(t, session.Messages(), []llm.Message{
+			{Role: "user", Content: llm.Text("hi")},
+		})
+	})
+
+	t.Run("keeps a reasoning-only summary", func(t *testing.T) {
+		chat := &scriptChat{
+			reason:  true,
+			replies: []llm.Message{{Role: "assistant", Content: llm.Text("from reasoning")}},
+		}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+		session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
+
+		got, err := session.Compact(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "from reasoning" {
+			t.Fatalf("summary %q", got)
+		}
+		assertConversation(t, session.Messages(), []llm.Message{
+			{Role: "user", Content: llm.Text("hi")},
+			{Role: SummaryRole, Content: llm.Text("from reasoning")},
+		})
+	})
+
+	t.Run("ignores a canceled summary", func(t *testing.T) {
+		chat := &scriptChat{}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+		session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := session.Compact(ctx)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		assertConversation(t, session.Messages(), []llm.Message{
+			{Role: "user", Content: llm.Text("hi")},
+		})
+	})
+
+	t.Run("counts the summary usage", func(t *testing.T) {
+		chat := &scriptChat{
+			usage:   &llm.Usage{Input: 40, Output: 5},
+			replies: []llm.Message{{Role: "assistant", Content: llm.Text("sum")}},
+		}
+		session := NewSession(chat, "m", t.TempDir(), nil)
+		session.Restore([]llm.Message{
+			{Role: "user", Content: llm.Text("hi")},
+			{Role: "assistant", Content: llm.Text("hello"), Usage: &llm.Usage{Input: 10, Output: 2}},
+		})
+
+		if _, err := session.Compact(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		const want = "user turns: 1\nassistant answers: 1\ntool calls: 0\ntokens: 50 in, 7 out\ncontext: 40 in"
+		if got := session.Stats().Text(); got != want {
+			t.Fatalf("stats\n%s\nwant\n%s", got, want)
+		}
+	})
+
+	t.Run("keeps the skills bound after the summary", func(t *testing.T) {
+		dir := t.TempDir()
+		writeAgentSkill(t, dir, "grilling", "Grill.", "Ask why.")
+		chat := &scriptChat{replies: []llm.Message{{Role: "assistant", Content: llm.Text("ok")}}}
+		session := NewSession(chat, "m", dir, nil)
+		session.SetCatalog(skill.Load(dir, t.TempDir()))
+		session.Restore([]llm.Message{
+			{Role: "user", Content: llm.Text("ancient question")},
+			{Role: SummaryRole, Content: llm.Text("done with that part")},
+			{Role: "user", Content: llm.Text("/grilling go")},
+		})
+		sk, ok := session.catalog.Get("grilling")
+		if !ok {
+			t.Fatal("grilling is not in the catalog")
+		}
+		session.BindSkills([][]skill.Skill{nil, nil, {sk}})
+
+		if _, err := session.Turn(t.Context(), "next", nil); err != nil {
+			t.Fatal(err)
+		}
+		req := joined(chat.last(t))
+		if strings.Contains(req, "ancient question") {
+			t.Fatalf("the request sent the summarized turns:\n%s", req)
+		}
+		for _, want := range []string{"Ask why.", "done with that part"} {
+			if !strings.Contains(req, want) {
+				t.Fatalf("the request is missing %q:\n%s", want, req)
+			}
+		}
+	})
+
+	t.Run("survives a resume", func(t *testing.T) {
+		chat := &scriptChat{replies: []llm.Message{
+			{Role: "assistant", Content: llm.Text("noted")},
+			{Role: "assistant", Content: llm.Text("Keep the file list task.")},
+		}}
+		dir := t.TempDir()
+		session := NewSession(chat, "m", dir, nil)
+		if _, err := session.Turn(t.Context(), "list files", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := session.Compact(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := session.Turn(t.Context(), "continue", nil); err != nil {
+			t.Fatal(err)
+		}
+
+		// Write the session out, read it back, and start a new session from it.
+		home := t.TempDir()
+		writer, err := transcript.Open(home, dir, "m")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range session.Messages()[1:] {
+			if err := writer.Record(msg, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := transcript.Resume(home, dir, writer.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept := session.Messages()[1:]
+		if joined(loaded.Messages) != joined(kept) {
+			t.Fatalf("resumed\n%s\nstored\n%s", joined(loaded.Messages), joined(kept))
+		}
+
+		chat.replies = []llm.Message{{Role: "assistant", Content: llm.Text("ok")}}
+		next := NewSession(chat, "m", dir, nil)
+		next.Restore(loaded.Messages)
+		if _, err := next.Turn(t.Context(), "after resume", nil); err != nil {
+			t.Fatal(err)
+		}
+		req := joined(chat.last(t))
+		for _, gone := range []string{"list files", "noted", "still going"} {
+			if strings.Contains(req, gone) {
+				t.Fatalf("the resumed request still has %q:\n%s", gone, req)
+			}
+		}
+		for _, want := range []string{summaryPrefix + "Keep the file list task.", "after resume"} {
+			if !strings.Contains(req, want) {
+				t.Fatalf("the resumed request is missing %q:\n%s", want, req)
+			}
+		}
+	})
+}
+
+func TestToolRoundOpen(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		msgs []llm.Message
+		want bool
+	}{
+		{
+			name: "no tool calls",
+			msgs: []llm.Message{
+				{Role: "user", Content: llm.Text("go")},
+				{Role: "assistant", Content: llm.Text("done")},
+			},
+		},
+		{
+			name: "answered tool round",
+			msgs: []llm.Message{
+				{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Function: llm.FunctionCall{Name: "list_dir"}}}},
+				{Role: "tool", ToolCallID: "c1", Content: llm.Text("files")},
+			},
+		},
+		{
+			name: "unanswered tool round",
+			msgs: []llm.Message{
+				{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Function: llm.FunctionCall{Name: "list_dir"}}}},
+			},
+			want: true,
+		},
+		{
+			name: "two calls, one result",
+			msgs: []llm.Message{
+				{Role: "assistant", ToolCalls: []llm.ToolCall{
+					{ID: "c1", Function: llm.FunctionCall{Name: "list_dir"}},
+					{ID: "c2", Function: llm.FunctionCall{Name: "read_file"}},
+				}},
+				{Role: "tool", ToolCallID: "c1", Content: llm.Text("files")},
+			},
+			want: true,
+		},
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := toolRoundOpen(tt.msgs); got != tt.want {
+				t.Errorf("toolRoundOpen() = %t, want %t", got, tt.want)
+			}
+		})
 	}
-	loaded, err := transcript.Resume(home, dir, writer.ID())
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestCompactableLocked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		msgs []llm.Message
+		want bool
+	}{
+		{
+			name: "system prompt only",
+			msgs: []llm.Message{{Role: "system", Content: llm.Text("You are co.")}},
+		},
+		{
+			name: "one user turn",
+			msgs: []llm.Message{{Role: "user", Content: llm.Text("hi")}},
+			want: true,
+		},
+		{
+			name: "only a summary since the start",
+			msgs: []llm.Message{
+				{Role: "user", Content: llm.Text("hi")},
+				{Role: SummaryRole, Content: llm.Text("that part is done")},
+			},
+		},
+		{
+			name: "a turn after the summary",
+			msgs: []llm.Message{
+				{Role: SummaryRole, Content: llm.Text("that part is done")},
+				{Role: "user", Content: llm.Text("hi")},
+			},
+			want: true,
+		},
 	}
-	if joined(loaded.Messages) != joined(kept[1:]) {
-		t.Fatalf("resumed %+v\nstored %+v", loaded.Messages, kept[1:])
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			session := NewSession(&scriptChat{}, "m", t.TempDir(), nil)
+			session.messages = tt.msgs
+			if got := session.compactableLocked(); got != tt.want {
+				t.Errorf("compactableLocked() = %t, want %t", got, tt.want)
+			}
+		})
 	}
-	next := NewSession(chat, "m", dir, nil)
-	next.Restore(loaded.Messages)
-	chat.replies = []llm.Message{{Role: "assistant", Content: llm.Text("ok")}}
-	if _, err := next.Turn(t.Context(), "after resume", nil); err != nil {
-		t.Fatal(err)
-	}
-	resumed := joined(chat.got[len(chat.got)-1].messages)
-	for _, gone := range []string{"list files", "noted", "Keep the file list task.", "still going"} {
-		if strings.Contains(resumed, gone) {
-			t.Fatalf("resumed request still has %q\n%s", gone, resumed)
+}
+
+func TestCompactInstructionNamesWhatToKeep(t *testing.T) {
+	t.Parallel()
+
+	for _, phrase := range []string{
+		"Summarize the conversation",
+		"Keep the user's goal, decisions, files changed",
+		"Keep what is still unfinished.",
+		"Do not call tools.",
+	} {
+		if !strings.Contains(compactInstruction, phrase) {
+			t.Errorf("the instruction is missing %q:\n%s", phrase, compactInstruction)
 		}
 	}
-	if !strings.Contains(resumed, "Now they want to continue.") || !strings.Contains(resumed, "after resume") {
-		t.Fatalf("resumed request %s", resumed)
-	}
-}
-
-func TestCompactRefusesAnEmptySession(t *testing.T) {
-	chat := &replayChat{}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
-		t.Fatalf("err %v", err)
-	}
-	if len(chat.got) != 0 || len(session.Messages()) != 1 {
-		t.Fatalf("calls %d messages %d", len(chat.got), len(session.Messages()))
-	}
-}
-
-func TestCompactRefusesAnOpenToolRound(t *testing.T) {
-	chat := &replayChat{}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	session.Restore([]llm.Message{
-		{Role: "user", Content: llm.Text("go")},
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{
-			ID:       "c1",
-			Function: llm.FunctionCall{Name: "list_dir"},
-		}}},
-	})
-	if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "wait for the turn to finish") {
-		t.Fatalf("err %v", err)
-	}
-	if len(chat.got) != 0 {
-		t.Fatalf("calls %d", len(chat.got))
-	}
-}
-
-func TestCompactDropsAFailedSummary(t *testing.T) {
-	chat := &replayChat{err: errors.New("offline")}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	session.Restore([]llm.Message{
-		{Role: "user", Content: llm.Text("hi")},
-		{Role: "assistant", Content: llm.Text("hello")},
-	})
-	before := len(session.Messages())
-	if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "offline") {
-		t.Fatalf("err %v", err)
-	}
-	if len(session.Messages()) != before {
-		t.Fatalf("messages %d", len(session.Messages()))
-	}
-}
-
-func TestCompactDropsAnEmptySummary(t *testing.T) {
-	chat := &replayChat{replies: []llm.Message{{Role: "assistant", Content: llm.Text("  \n")}}}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
-	if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "empty summary") {
-		t.Fatalf("err %v", err)
-	}
-	if session.Messages()[len(session.Messages())-1].Role != "user" {
-		t.Fatalf("messages %+v", session.Messages())
-	}
-}
-
-func TestCompactKeepsAReasoningSummary(t *testing.T) {
-	chat := &replayChat{replies: []llm.Message{{Role: "assistant", Content: llm.Text("from reasoning")}}, reasoning: true}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
-	got, err := session.Compact(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "from reasoning" {
-		t.Fatalf("summary %q", got)
-	}
-}
-
-func TestCompactIgnoresACanceledSummary(t *testing.T) {
-	chat := &replayChat{}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := session.Compact(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("err %v", err)
-	}
-	if session.Messages()[len(session.Messages())-1].Role != "user" {
-		t.Fatalf("messages %+v", session.Messages())
-	}
-}
-
-func TestCompactCountsSummaryUsage(t *testing.T) {
-	chat := &replayChat{replies: []llm.Message{{
-		Role:    "assistant",
-		Content: llm.Text("sum"),
-		Usage:   &llm.Usage{Input: 40, Output: 5},
-	}}}
-	session := NewSession(chat, "m", t.TempDir(), nil)
-	session.Restore([]llm.Message{
-		{Role: "user", Content: llm.Text("hi")},
-		{Role: "assistant", Content: llm.Text("hello"), Usage: &llm.Usage{Input: 10, Output: 2}},
-	})
-	if _, err := session.Compact(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	const want = "user turns: 1\nassistant answers: 1\ntool calls: 0\ntokens: 50 in, 7 out\ncontext: 40 in"
-	if got := session.Stats().Text(); got != want {
-		t.Fatalf("stats\n%s", got)
-	}
-}
-
-func TestCompactKeepsSkillsAfterTheSummary(t *testing.T) {
-	dir := t.TempDir()
-	skillDir := filepath.Join(dir, ".agents", "skills", "grilling")
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "---\nname: grilling\ndescription: Grill.\n---\nAsk why.\n"
-	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	catalog := skill.Load(dir, t.TempDir())
-	sk, ok := catalog.Get("grilling")
-	if !ok {
-		t.Fatal("skill")
-	}
-	chat := &replayChat{replies: []llm.Message{{Role: "assistant", Content: llm.Text("ok")}}}
-	session := NewSession(chat, "m", dir, nil)
-	session.SetCatalog(catalog)
-	session.Restore([]llm.Message{
-		{Role: "user", Content: llm.Text("ancient question")},
-		{Role: SummaryRole, Content: llm.Text("done with that part")},
-		{Role: "user", Content: llm.Text("/grilling go")},
-	})
-	session.BindSkills([][]skill.Skill{nil, nil, {sk}})
-	if _, err := session.Turn(t.Context(), "next", nil); err != nil {
-		t.Fatal(err)
-	}
-	req := joined(chat.got[0].messages)
-	if strings.Contains(req, "ancient question") || !strings.Contains(req, "Ask why.") || !strings.Contains(req, "done with that part") {
-		t.Fatalf("request %s", req)
-	}
-}
-
-func assertMessages(t *testing.T, got []llm.Message, want []llm.Message) {
-	t.Helper()
-	if len(got) != len(want)+1 || got[0].Role != "system" {
-		t.Fatalf("messages %+v", got)
-	}
-	for i, msg := range want {
-		if got[i+1].Role != msg.Role || got[i+1].Content.Text() != msg.Content.Text() {
-			t.Fatalf("message %d %+v", i, got[i+1])
-		}
-	}
-}
-
-func joined(messages []llm.Message) string {
-	parts := make([]string, 0, len(messages))
-	for _, msg := range messages {
-		parts = append(parts, msg.Role+"\n"+msg.Content.Text())
-	}
-	return strings.Join(parts, "\n")
-}
-
-type replayCall struct {
-	messages []llm.Message
-	toolsNil bool
-}
-
-type replayChat struct {
-	replies   []llm.Message
-	got       []replayCall
-	err       error
-	reasoning bool
-}
-
-func (c *replayChat) ChatStream(
-	ctx context.Context,
-	_ string,
-	messages []llm.Message,
-	tools []llm.Tool,
-	onChunk func(llm.StreamKind, string),
-) (llm.Message, error) {
-	if err := ctx.Err(); err != nil {
-		return llm.Message{}, err
-	}
-	saved := make([]llm.Message, len(messages))
-	copy(saved, messages)
-	c.got = append(c.got, replayCall{messages: saved, toolsNil: tools == nil})
-	if c.err != nil {
-		return llm.Message{}, c.err
-	}
-	if len(c.replies) == 0 {
-		return llm.Message{}, errors.New("no reply")
-	}
-	msg := c.replies[0]
-	c.replies = c.replies[1:]
-	if c.reasoning {
-		if onChunk != nil {
-			onChunk(llm.StreamReasoning, msg.Content.Text())
-		}
-		msg.Content = llm.Text("")
-		return msg, nil
-	}
-	if onChunk != nil && msg.Content.Text() != "" {
-		onChunk(llm.StreamContent, msg.Content.Text())
-	}
-	return msg, nil
 }

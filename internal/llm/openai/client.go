@@ -17,7 +17,7 @@ import (
 const maxResponseBytes = 8 << 20
 
 // defaultReasoningEffort is sent as reasoning_effort on every chat request.
-const defaultReasoningEffort = "low"
+const defaultReasoningEffort = "high"
 
 // Client talks to one OpenAI-compatible chat endpoint.
 type Client struct {

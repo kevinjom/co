@@ -273,6 +273,19 @@ func (m *model) shownModel() string {
 	return m.modelName
 }
 
+// modelLabel is the model name with the session's reasoning effort beside it.
+func (m *model) modelLabel() string {
+	name := m.shownModel()
+	if m.session() == nil {
+		return name
+	}
+	effort := m.session().ReasoningEffort()
+	if name == "" {
+		return effort
+	}
+	return name + "  " + effort
+}
+
 func (m *model) adoptSession(session *agent.Session) {
 	if m.tab().session == nil {
 		prevGen := m.tab().draftGen

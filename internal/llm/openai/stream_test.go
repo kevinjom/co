@@ -550,3 +550,38 @@ func TestChatStreamRecordsUsage(t *testing.T) {
 		t.Fatalf("usage leaked into message json %s", raw)
 	}
 }
+
+func TestSetReasoningEffort(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			ReasoningEffort string `json:"reasoning_effort"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode: %v", err)
+			return
+		}
+		got = payload.ReasoningEffort
+		writeSSE(w, contentChunk("ok"))
+	}))
+	defer server.Close()
+
+	client := New(server.URL)
+	client.SetReasoningEffort("low")
+	client.SetReasoningEffort("  ")
+	if _, err := client.ChatStream(t.Context(), "m", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got != "low" {
+		t.Fatalf("reasoning_effort %q", got)
+	}
+
+	off := NewEndpoint(server.URL, "", llm.Compat{})
+	off.SetReasoningEffort("low")
+	if _, err := off.ChatStream(t.Context(), "m", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("disabled reasoning_effort %q", got)
+	}
+}

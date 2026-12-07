@@ -3,6 +3,15 @@ package llm
 
 import "context"
 
+// DefaultReasoningEffort is the reasoning_effort a session sends until
+// /reasoning-effort chooses another level.
+const DefaultReasoningEffort = "high"
+
+// ReasoningEffortLevels are the choices /reasoning-effort offers, low to high.
+func ReasoningEffortLevels() []string {
+	return []string{"low", "medium", "high"}
+}
+
 // Compat selects optional OpenAI-compatible fields.
 // ReasoningEffort sends reasoning_effort on each chat request.
 // ReasoningDelta reads the reasoning field from stream chunks.

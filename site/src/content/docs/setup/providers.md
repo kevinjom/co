@@ -33,6 +33,6 @@ providers:
 
 `auth: none` means the provider takes no API key. Any other provider needs one. `api_key_env` names an environment variable that is checked first. Keys are on [API keys](../api-keys/).
 
-`compat.reasoning_effort` sends `reasoning_effort: low` on each request. `compat.reasoning_delta` reads a `reasoning` field from stream chunks and shows it while the model thinks. `co ollama` turns both on when it creates the provider.
+`compat.reasoning_effort` sends `reasoning_effort` on each request. A session starts at `high`. `/reasoning-effort` changes the level until you leave that session. A provider with the flag off sends no `reasoning_effort` field. `compat.reasoning_delta` reads a `reasoning` field from stream chunks and shows it while the model thinks. `co ollama` turns both on when it creates the provider.
 
 The default model and the other settings live in [Settings](../settings/).

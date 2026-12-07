@@ -110,6 +110,7 @@ const (
 	modeSessions
 	modeThemes
 	modeSkills
+	modeReasoning
 )
 
 // model is the interactive session. The program takes the whole terminal.
@@ -399,7 +400,7 @@ func (m *model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch m.mode {
-	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills:
+	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills, modeReasoning:
 		return m.onPickerKey(msg)
 	case modeConnect:
 		return m.onConnectKey(msg)
@@ -797,6 +798,16 @@ func (m *model) submit() tea.Cmd {
 			return nil
 		}
 		return m.startCompact(m.tab())
+	case command.KindReasoningEffort:
+		m.clearComposer()
+		if m.session() == nil {
+			m.addBlock(block{kind: blockError, text: "select a model with /models"})
+			return nil
+		}
+		if parsed.Arg == "" {
+			return m.openReasoning()
+		}
+		return m.useReasoning(parsed.Arg)
 	case command.KindError:
 		m.clearComposer()
 		m.addBlock(block{kind: blockError, text: parsed.Err.Error()})
@@ -1267,7 +1278,7 @@ func (m *model) addBlock(b block) {
 func (m *model) onWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	m.clearSelection()
 	switch m.mode {
-	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills:
+	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills, modeReasoning:
 		m.wheelPicker(msg.Button)
 		return m, nil
 	case modeConnect:

@@ -9,12 +9,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kevinjom/co/internal/command"
+	"github.com/kevinjom/co/internal/llm"
 	palette "github.com/kevinjom/co/internal/theme"
 )
 
 // pickerWindow is the visible rows of a list.
-// Nine fits the slash commands and the first skill together.
-const pickerWindow = 9
+// Ten fits the slash commands and the first skill together.
+const pickerWindow = 10
 
 type modelsLoadedMsg struct {
 	ids []string
@@ -96,7 +97,7 @@ func (m *model) takeFilterCommand() (bool, tea.Cmd) {
 		return true, nil
 	case command.KindQuit, command.KindModels, command.KindConnect, command.KindNew,
 		command.KindSessions, command.KindTheme, command.KindSkill, command.KindStats,
-		command.KindCompact:
+		command.KindCompact, command.KindReasoningEffort:
 		m.filter = ""
 		m.pickerErr = ""
 		m.mode = modeChat
@@ -232,6 +233,41 @@ func (m *model) useTheme(name string) tea.Cmd {
 	return m.input.Focus()
 }
 
+func (m *model) openReasoning() tea.Cmd {
+	m.mode = modeReasoning
+	m.filter = ""
+	m.pickerErr = ""
+	m.cursor = 0
+	current := ""
+	if m.session() != nil {
+		current = m.session().ReasoningEffort()
+	}
+	for i, level := range llm.ReasoningEffortLevels() {
+		if level == current {
+			m.cursor = i
+			break
+		}
+	}
+	m.layout()
+	m.paint()
+	return nil
+}
+
+func (m *model) useReasoning(level string) tea.Cmd {
+	if m.session() == nil {
+		m.addBlock(block{kind: blockError, text: "select a model with /models"})
+		return nil
+	}
+	m.session().SetReasoningEffort(level)
+	m.filter = ""
+	m.pickerErr = ""
+	m.addBlock(block{kind: blockNote, text: "reasoning effort " + m.session().ReasoningEffort()})
+	m.mode = modeChat
+	m.layout()
+	m.paint()
+	return m.input.Focus()
+}
+
 func (m *model) openSkills() tea.Cmd {
 	m.mode = modeSkills
 	m.filter = ""
@@ -338,6 +374,8 @@ func (m *model) onPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.useTheme(ids[m.cursor])
 		case modeSkills:
 			return m, m.insertSkillName(ids[m.cursor])
+		case modeReasoning:
+			return m, m.useReasoning(ids[m.cursor])
 		default:
 			panic(fmt.Sprintf("unhandled input mode %d", m.mode))
 		}
@@ -453,7 +491,7 @@ func (m *model) onPaste(text string) (tea.Model, tea.Cmd) {
 		m.pickerErr = ""
 		m.paint()
 		return m, nil
-	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills:
+	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills, modeReasoning:
 		line, _, _ := strings.Cut(text, "\n")
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -544,6 +582,8 @@ func (m *model) pickerIDs() []string {
 		ids = palette.Names()
 	case modeSkills:
 		ids = m.skillNames()
+	case modeReasoning:
+		ids = llm.ReasoningEffortLevels()
 	default:
 		return []string{}
 	}
@@ -573,6 +613,8 @@ func (m *model) emptyListText() string {
 		return "no matching provider"
 	case modeThemes:
 		return "no matching theme"
+	case modeReasoning:
+		return "no matching reasoning effort"
 	case modeSkills:
 		if len(m.skillNames()) == 0 {
 			return "no skills"
@@ -587,7 +629,7 @@ func (m *model) inputView() string {
 	switch m.mode {
 	case modeChat:
 		return inputChrome(m.input.Focused(), m.theme).Render(m.input.View())
-	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills:
+	case modeModels, modeProviders, modeSessions, modeThemes, modeSkills, modeReasoning:
 		return m.theme.dim.Render(ansi.Truncate("filter: "+m.filter, m.usableWidth(), "…"))
 	case modeConnect:
 		dots := strings.Repeat("•", len([]rune(m.secret)))
@@ -612,6 +654,8 @@ func (m *model) overlayView() string {
 	case modeSessions:
 		return m.sessionOverlay()
 	case modeThemes:
+		return m.choiceOverlay(false, "")
+	case modeReasoning:
 		return m.choiceOverlay(false, "")
 	case modeSkills:
 		return m.choiceOverlay(false, "")

@@ -11,6 +11,7 @@ import (
 
 	"github.com/kevinjom/co/internal/agent"
 	"github.com/kevinjom/co/internal/command"
+	"github.com/kevinjom/co/internal/llm"
 	"github.com/kevinjom/co/internal/theme"
 	"github.com/kevinjom/co/internal/tui"
 
@@ -181,6 +182,21 @@ func runLineCommand(cmd *cobra.Command, signals *signalSession, app *command.App
 			return true, nil
 		}
 		fmt.Fprintln(stderr, session.Stats().Text())
+		return true, nil
+	case command.KindReasoningEffort:
+		session := app.Session()
+		if session == nil {
+			fmt.Fprintln(stderr, "select a model with /models")
+			return true, nil
+		}
+		if parsed.Arg == "" {
+			for _, level := range llm.ReasoningEffortLevels() {
+				fmt.Fprintln(stderr, level)
+			}
+			return true, nil
+		}
+		session.SetReasoningEffort(parsed.Arg)
+		fmt.Fprintf(stderr, "reasoning effort %s\n", session.ReasoningEffort())
 		return true, nil
 	case command.KindCompact:
 		session := app.Session()

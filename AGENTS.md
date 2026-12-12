@@ -18,4 +18,5 @@ Read the skill file and follow it.
 - Fix the bug you reproduced. Leave speculative refactors alone.
 - Spec'd product changes go through OpenSpec: explore, then propose, and stop. Apply only when asked.
 - When user-facing behavior, commands, flags, tools, or configuration change, update the docs in `site/`.
+- `docs/iterations/` records behavior at one commit. For current behavior, read the code and `site/`.
 - Before you finish a code change, run `make test` and `make lint`. Both must pass.

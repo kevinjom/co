@@ -17,3 +17,4 @@ Name the new file `<seq>-<features>.md`, using the next sequence number. Put tha
 | 04 | [Writes and skills](04-writes-and-skills.md) | `f0999e064bbd2e500da8442ed41b7ff778f12394` | Merge pull request #4 from kevinjom/feat/skills |
 | 05 | [Bash and the handbook](05-bash-and-handbook.md) | `33963cf1032f5548444efdf4b4b4761a7374b73e` | chore: correct logo size in readme |
 | 06 | [MCP, update, and compact](06-mcp-update-compact.md) | `bc99c2f63ba495b0c24615e660ba63395d92e421` | Merge pull request #17 from kevinjom/feat/compact |
+| 07 | [Images, sessions, and compact](07-images-sessions-compact.md) | `a14b464254ba2f8a05d51eaa4047e8a83a11b1fe` | Merge pull request #24 from kevinjom/feat/agent-skills |

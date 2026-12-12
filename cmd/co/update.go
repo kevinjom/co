@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 )
 
@@ -63,14 +64,15 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 
 	ctx, cancel := context.WithTimeout(signals.ctx, updateTimeout)
 	defer cancel()
-	err := applyUpdate(ctx, cmd.OutOrStdout())
+	err := applyUpdate(ctx, cmd.OutOrStdout(), newProgress(cmd.ErrOrStderr()))
 	if sigErr := signals.err(); err != nil && sigErr != nil {
 		return sigErr
 	}
 	return err
 }
 
-func applyUpdate(ctx context.Context, w io.Writer) error {
+func applyUpdate(ctx context.Context, w io.Writer, status *updateStatus) error {
+	status.begin("checking for updates")
 	dest, have, err := binaryToUpdate(ctx)
 	if err != nil {
 		return err
@@ -80,6 +82,7 @@ func applyUpdate(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	if sameRelease(have, ver) {
+		status.done()
 		_, err := fmt.Fprintln(w, "already up to date")
 		return err
 	}
@@ -92,11 +95,47 @@ func applyUpdate(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	status.begin(fmt.Sprintf("downloading %s", tag))
 	if err := installRelease(ctx, asset, dest); err != nil {
 		return err
 	}
+	status.done()
 	_, err = fmt.Fprintf(w, "updated %s to %s\n", dest, tag)
 	return err
+}
+
+// updateStatus redraws one line of progress on stderr. Progress only appears
+// on a terminal, so piped output stays byte-for-byte what it was before. The
+// last line stays on screen when the update fails, which is the state that
+// explains the error above it.
+type updateStatus struct {
+	w    io.Writer
+	live bool
+}
+
+func newProgress(w io.Writer) *updateStatus {
+	file, ok := w.(*os.File)
+	if !ok || !term.IsTerminal(file.Fd()) {
+		return &updateStatus{w: w}
+	}
+	return &updateStatus{w: w, live: true}
+}
+
+// begin replaces the progress line. A later begin overwrites the earlier one,
+// so the line never grows.
+func (s *updateStatus) begin(text string) {
+	if !s.live {
+		return
+	}
+	fmt.Fprintf(s.w, "\r\x1b[2K%s...", text)
+}
+
+// done clears the progress line so the summary below it starts clean.
+func (s *updateStatus) done() {
+	if !s.live {
+		return
+	}
+	fmt.Fprint(s.w, "\r\x1b[2K")
 }
 
 // currentReleaseVersion is the version embedded at build time.

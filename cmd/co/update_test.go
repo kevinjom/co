@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -542,6 +544,38 @@ func TestKnownExecutable(t *testing.T) {
 				t.Fatalf("knownExecutable(%x) = %v", tt.hdr, got)
 			}
 		})
+	}
+}
+
+func TestUpdateStatusStaysQuietWhenNotATerminal(t *testing.T) {
+	out := &bytes.Buffer{}
+	status := newProgress(out)
+	status.begin("checking for updates")
+	status.done()
+	if out.Len() != 0 {
+		t.Fatalf("stderr %q", out.String())
+	}
+}
+
+func TestUpdateStatusRedrawsOneLine(t *testing.T) {
+	out := &bytes.Buffer{}
+	status := &updateStatus{w: out, live: true}
+
+	status.begin("checking for updates")
+	status.begin("downloading v0.2.0")
+	status.done()
+	want := "\r\x1b[2Kchecking for updates...\r\x1b[2Kdownloading v0.2.0...\r\x1b[2K"
+	if out.String() != want {
+		t.Fatalf("stderr %q want %q", out.String(), want)
+	}
+}
+
+func TestUpdateStatusKeepsTheLastLineOnError(t *testing.T) {
+	out := &bytes.Buffer{}
+	status := &updateStatus{w: out, live: true}
+	status.begin("downloading v0.2.0")
+	if out.String() != "\r\x1b[2Kdownloading v0.2.0..." {
+		t.Fatalf("stderr %q", out.String())
 	}
 }
 

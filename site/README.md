@@ -1,6 +1,6 @@
 # co docs
 
-Handbook for [`co`](https://github.com/kevinjom/co). Pages live in `src/content/docs/`.
+Documentation for [`co`](https://github.com/kevinjom/co). Pages live in `src/content/docs/`.
 
 ```sh
 npm install

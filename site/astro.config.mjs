@@ -9,21 +9,21 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'co',
-			description: 'A coding assistant for the directory you start it in.',
+			description: 'Documentation for co, a coding assistant for the directory you start it in.',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/kevinjom/co' }],
 			components: {
 				SiteTitle: './src/components/SiteTitle.astro',
 			},
 			sidebar: [
 				{
-					label: 'Start',
+					label: 'Get started',
 					items: [
 						{ label: 'Overview', slug: 'index' },
 						{ label: 'Install', slug: 'install' },
 					],
 				},
 				{
-					label: 'Setup',
+					label: 'Configure',
 					items: [
 						{ label: 'Providers', slug: 'setup/providers' },
 						{ label: 'API keys', slug: 'setup/api-keys' },
@@ -31,15 +31,10 @@ export default defineConfig({
 					],
 				},
 				{
-					label: 'Use',
+					label: 'Reference',
 					items: [
-						{ label: 'Sessions and commands', slug: 'use/sessions' },
+						{ label: 'Sessions', slug: 'use/sessions' },
 						{ label: 'Tools', slug: 'use/tools' },
-					],
-				},
-				{
-					label: 'Tools',
-					items: [
 						{ label: 'Bash', slug: 'tools/bash' },
 						{ label: 'Language server', slug: 'tools/lsp' },
 						{ label: 'MCP', slug: 'tools/mcp' },

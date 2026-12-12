@@ -8,7 +8,7 @@
 
 `co` is a coding assistant for the directory you start it in.
 
-The handbook is at [https://kevinjom.github.io/co](https://kevinjom.github.io/co). It is published from the latest stable release.
+Documentation is at [https://kevinjom.github.io/co](https://kevinjom.github.io/co). It is published from the latest stable release.
 
 ## Install
 

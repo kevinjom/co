@@ -4,16 +4,18 @@ description: co is a coding assistant for the directory you start it in.
 ---
 
 :::caution
-**Status:** actively under development and not stable. Interfaces, behavior, and the on-disk config may change without notice.
+**Status:** actively under development and not stable. Interfaces, behavior, and on-disk configuration may change without notice.
 :::
 
-`co` is a coding assistant for the directory you start it in. It talks to OpenAI-compatible chat endpoints, and the model may list, read, search, create, and edit files inside that directory. Those file tools cannot leave the directory, including through symlinks. The model may also run a shell command. That command can read the rest of the disk and use the network. It can write anywhere the user can.
+`co` is a coding assistant for the directory you start it in. It talks to an OpenAI-compatible chat endpoint. The model can list, read, search, create, and edit files in that directory, fetch web pages, and run a shell command.
 
-A terminal on both stdin and stdout gets a Bubble Tea TUI, which can hold more than one session. A pipe or a redirect gets a line reader with one session.
+File tools stay inside the directory you started in, including through symlinks. A shell command can read the rest of the disk, use the network, and write anywhere your user account can.
 
-## Start here
+When both standard input and standard output are a terminal, `co` opens a full-screen interface that can hold more than one session. Otherwise it uses a line reader and a single session. A pipe on standard input is read until it ends. `--with` and `--with-file` cannot be combined with that pipe.
 
-- [Install](install/) `co`, or run it locally with Ollama
+## Next
+
+- [Install](install/) a release, or run a local model with Ollama
 - [Providers](setup/providers/), [API keys](setup/api-keys/), and [settings](setup/settings/)
-- [Sessions and commands](use/sessions/)
-- [Tools](use/tools/), including [bash](tools/bash/), the [language server](tools/lsp/), and [MCP](tools/mcp/)
+- [Sessions](use/sessions/): starting `co`, commands, and saved transcripts
+- [Tools](use/tools/) the model can call, including [bash](tools/bash/), the [language server](tools/lsp/), and [MCP](tools/mcp/)

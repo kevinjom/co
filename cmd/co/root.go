@@ -43,7 +43,7 @@ func newRootCmd() (*cobra.Command, error) {
 	cmd.Flags().String("model", "", "model as provider/model-id")
 	cmd.Flags().String("resume", "", "resume a session id")
 	cmd.Flags().String("with", "", "start with one user message")
-	cmd.Flags().String("with-file", "", "start with one user message from a file")
+	cmd.Flags().String("with-file", "", "start with user messages from a file, split on a line of ---")
 	cmd.Flags().Bool("no-history", false, "do not save the session transcript")
 	cmd.Flags().Bool("clear-scrollback", false, "erase the terminal scrollback before the TUI starts")
 	cmd.Flags().Int("max-tool-rounds", config.DefaultMaxToolRounds, "model calls that may include tools")
@@ -267,7 +267,7 @@ func start(cmd *cobra.Command, modelOverride string) error {
 
 	resumeID := settings.Resume
 	interactive := isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout())
-	withPrompt, withChanged, err := startupPrompt(cmd)
+	queries, withChanged, err := startupPrompt(cmd)
 	if err != nil {
 		return usageError(err)
 	}
@@ -307,15 +307,21 @@ func start(cmd *cobra.Command, modelOverride string) error {
 		}
 		fmt.Fprintln(cmd.ErrOrStderr(), err.Error())
 	}
-	if withChanged {
-		if err := runStartupPrompt(cmd, signals, app, withPrompt, interactive); err != nil {
+	var startup []string
+	if withChanged && len(queries) > 1 && interactive {
+		if app.Session() == nil {
+			return usageError(fmt.Errorf("model is required: set --model as provider/model-id, or set model in ~/.co/config.yaml"))
+		}
+		startup = queries
+	} else if withChanged {
+		if err := runStartupQueries(cmd, signals, app, queries, interactive); err != nil {
 			if sigErr := signals.err(); sigErr != nil {
 				return sigErr
 			}
 			return err
 		}
 	}
-	return repl(cmd, signals, app, cwd, settings.ClearScrollback, settings.Theme)
+	return repl(cmd, signals, app, cwd, settings.ClearScrollback, settings.Theme, startup)
 }
 
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -328,47 +334,84 @@ func validResumeID(id string) bool {
 	return sessionIDPattern.MatchString(id)
 }
 
-func startupPrompt(cmd *cobra.Command) (string, bool, error) {
+func startupPrompt(cmd *cobra.Command) ([]string, bool, error) {
 	withFlag := cmd.Flags().Lookup("with")
 	fileFlag := cmd.Flags().Lookup("with-file")
 	withSet := withFlag != nil && withFlag.Changed
 	fileSet := fileFlag != nil && fileFlag.Changed
 	if withSet && fileSet {
-		return "", true, fmt.Errorf("--with and --with-file cannot be used together")
+		return nil, true, fmt.Errorf("--with and --with-file cannot be used together")
 	}
 	if withSet {
 		withPrompt := strings.TrimSpace(viper.GetString("with"))
 		if withPrompt == "" {
-			return "", true, fmt.Errorf("--with requires a non-empty prompt")
+			return nil, true, fmt.Errorf("--with requires a non-empty prompt")
 		}
-		return withPrompt, true, nil
+		return []string{withPrompt}, true, nil
 	}
 	if !fileSet {
-		return "", false, nil
+		return nil, false, nil
 	}
 	path := strings.TrimSpace(viper.GetString("with-file"))
 	if path == "" {
-		return "", true, fmt.Errorf("--with-file requires a path")
+		return nil, true, fmt.Errorf("--with-file requires a path")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", true, fmt.Errorf("reading --with-file: %w", err)
+		return nil, true, fmt.Errorf("reading --with-file: %w", err)
 	}
-	withPrompt := strings.TrimSpace(string(data))
-	if withPrompt == "" {
-		return "", true, fmt.Errorf("--with-file requires a non-empty prompt")
+	queries := splitQueries(string(data))
+	if len(queries) == 0 {
+		return nil, true, fmt.Errorf("--with-file requires a non-empty prompt")
 	}
-	return withPrompt, true, nil
+	return queries, true, nil
+}
+
+// splitQueries breaks text into trimmed queries on a line whose trimmed text is "---".
+// An empty piece is dropped. Text with no such line is one query.
+func splitQueries(text string) []string {
+	queries := []string{}
+	block := []string{}
+	flush := func() {
+		query := strings.TrimSpace(strings.Join(block, "\n"))
+		block = []string{}
+		if query == "" {
+			return
+		}
+		queries = append(queries, query)
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "---" {
+			flush()
+			continue
+		}
+		block = append(block, line)
+	}
+	flush()
+	return queries
+}
+
+func runStartupQueries(cmd *cobra.Command, signals *signalSession, app *command.App, queries []string, interactive bool) error {
+	for _, query := range queries {
+		if err := runStartupPrompt(cmd, signals, app, query, interactive); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func runStartupPrompt(cmd *cobra.Command, signals *signalSession, app *command.App, prompt string, interactive bool) error {
+	return sendStartup(cmd, signals, app, prompt, interactive)
+}
+
+func sendStartup(cmd *cobra.Command, signals *signalSession, app *command.App, prompt string, interactive bool) error {
 	session := app.Session()
 	if session == nil {
 		return usageError(fmt.Errorf("model is required: set --model as provider/model-id, or set model in ~/.co/config.yaml"))
 	}
 	session.SetAsker(lineAsker(cmd.ErrOrStderr(), newLineReader(cmd.InOrStdin()).read, interactive))
 	wrote := false
-	answer, err := session.Turn(signals.ctx, prompt, func(ev agent.Event) {
+	observe := func(ev agent.Event) {
 		if interactive {
 			return
 		}
@@ -387,7 +430,8 @@ func runStartupPrompt(cmd *cobra.Command, signals *signalSession, app *command.A
 		default:
 			panic(fmt.Sprintf("unhandled agent event %T", ev))
 		}
-	})
+	}
+	answer, err := session.Turn(signals.ctx, prompt, observe)
 	if !interactive {
 		if wrote {
 			fmt.Fprintln(cmd.OutOrStdout())

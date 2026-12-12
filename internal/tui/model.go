@@ -127,7 +127,10 @@ type model struct {
 	cwd       string
 	mode      inputMode
 	startup   bool
-	pending   bool
+	// startupQueries is a multi-query --with-file. The first line starts a
+	// turn and the rest are placed on the queue. Empty on a normal launch.
+	startupQueries []string
+	pending        bool
 
 	filter        string
 	cursor        int
@@ -274,12 +277,30 @@ func (m *model) Init() tea.Cmd {
 	} else {
 		cmds = append(cmds, m.input.Focus())
 	}
+	if cmd := m.startStartup(); cmd != nil {
+		cmds = append(cmds, cmd)
+	}
 	for i := range m.tabs {
 		if cmd := m.watchTitle(&m.tabs[i]); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// startStartup runs the first --with-file query and shows the rest on the queue.
+// One query, or no session, leaves the launch alone.
+func (m *model) startStartup() tea.Cmd {
+	if len(m.startupQueries) < 2 || m.session() == nil || m.mode != modeChat {
+		return nil
+	}
+	lines := append([]string{}, m.startupQueries...)
+	m.startupQueries = nil
+	item := m.tab()
+	for _, line := range lines[1:] {
+		item.queue.Enqueue(line)
+	}
+	return m.startTurn(item, []string{lines[0]})
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -422,7 +443,8 @@ func (m *model) onChatKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.tab().busy {
-			m.tab().queue = []string{}
+			m.tab().queue.Clear()
+			m.startupQueries = nil
 			m.stopTurn(m.tab())
 			m.layout()
 			return m, nil
@@ -829,7 +851,7 @@ func (m *model) submit() tea.Cmd {
 	}
 
 	if m.tab().busy {
-		m.tab().queue = append(m.tab().queue, text)
+		m.tab().queue.Enqueue(text)
 		m.clearComposer()
 		m.layout()
 		return nil
@@ -851,7 +873,7 @@ func (m *model) sendDraft(item *tab) tea.Cmd {
 		return nil
 	}
 	if item.busy {
-		item.queue = append(item.queue, text)
+		item.queue.Enqueue(text)
 		return nil
 	}
 	return m.startTurn(item, []string{text})
@@ -927,7 +949,7 @@ func (m *model) startCompact(item *tab, prompt string) tea.Cmd {
 	item.busy = true
 	item.state = statusWorking
 	item.activity = "compacting"
-	item.queue = append(item.queue, prompt)
+	item.queue.Enqueue(prompt)
 	item.compactPrompt = prompt
 	if item.id == m.tab().id {
 		m.layout()
@@ -959,24 +981,28 @@ func (m *model) startCompact(item *tab, prompt string) tea.Cmd {
 	return tea.Batch(waitPipe(pipe), m.spin.Tick)
 }
 
-// drainQueue starts one follow-up turn for every line still waiting on this session.
+// drainQueue starts the next queued line as its own turn.
 func (m *model) drainQueue(item *tab) tea.Cmd {
-	if item == nil || item.busy || item.session == nil || len(item.queue) == 0 {
+	if item == nil || item.busy || item.session == nil {
 		return nil
 	}
-	lines := append([]string{}, item.queue...)
-	item.queue = []string{}
-	return m.startTurn(item, lines)
+	line, ok := item.queue.Dequeue()
+	if !ok {
+		return nil
+	}
+	return m.startTurn(item, []string{line})
 }
 
 // recallQueue pulls the newest unsent line back into the box.
 func (m *model) recallQueue() {
 	item := m.tab()
-	if strings.TrimSpace(m.input.Value()) != "" || len(item.queue) == 0 {
+	if strings.TrimSpace(m.input.Value()) != "" {
 		return
 	}
-	last := item.queue[len(item.queue)-1]
-	item.queue = item.queue[:len(item.queue)-1]
+	last, ok := item.queue.Recall()
+	if !ok {
+		return
+	}
 	m.input.SetValue(last)
 	m.layout()
 }
@@ -1114,8 +1140,8 @@ func (m *model) finishCompact(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	default:
 		item.state = statusError
 		item.blocks = append(item.blocks, block{kind: blockError, text: msg.err.Error()})
-		if prompt != "" && len(item.queue) > 0 && item.queue[0] == prompt {
-			item.queue = item.queue[1:]
+		if front, ok := item.queue.Front(); ok && prompt != "" && front == prompt {
+			item.queue.Dequeue()
 			m.restoreCompactCommand(item, prompt)
 		}
 	}
@@ -1592,7 +1618,7 @@ func waitPipe(p *turnPipe) tea.Cmd {
 // Run starts the interactive UI on the alternate screen.
 // When no model is selected yet, the model picker is open.
 // "/" lists commands, so /connect can run before a model is chosen, and esc quits.
-func Run(ctx context.Context, app Director, cwd string, clearScrollback bool, themeName string) error {
+func Run(ctx context.Context, app Director, cwd string, clearScrollback bool, themeName string, startup []string) error {
 	modelName := ""
 	var session *agent.Session
 	if app != nil && app.Ready() {
@@ -1601,6 +1627,7 @@ func Run(ctx context.Context, app Director, cwd string, clearScrollback bool, th
 	}
 	m := newModel(ctx, session, modelName, cwd, themeName)
 	m.director = app
+	m.startupQueries = startup
 	if app == nil || !app.Ready() {
 		m.mode = modeModels
 		m.startup = true

@@ -1658,20 +1658,19 @@ func TestFinishedTurnSendsTheQueue(t *testing.T) {
 	m := newTestModel(t)
 	m.tab().turnID = 1
 	m.tab().busy = true
-	m.tab().queue = []string{"one", "two"}
+	m.tab().queue = steerQueue{"one", "two"}
 	updated, cmd := m.Update(turnDoneMsg{tabID: 1, id: 1, answer: "done"})
 	got := updated.(*model)
-	if cmd == nil || !got.tab().busy || len(got.tab().queue) != 0 || got.tab().turnID != 2 {
+	if cmd == nil || !got.tab().busy || len(got.tab().queue) != 1 || got.tab().queue[0] != "two" || got.tab().turnID != 2 {
 		t.Fatalf("busy %v turn %d queue %#v cmd %v", got.tab().busy, got.tab().turnID, got.tab().queue, cmd != nil)
 	}
 	plain := ansi.Strip(got.renderTranscript())
-	one := strings.Index(plain, "one")
-	two := strings.Index(plain, "two")
-	if one < 0 || two < 0 || one > two || strings.Contains(plain, "· one") {
+	if !strings.Contains(plain, "one") || strings.Contains(plain, "two") {
 		t.Fatalf("transcript %q", plain)
 	}
-	if strings.Contains(ansi.Strip(got.View().Content), "· one") {
-		t.Fatal("queue still shown")
+	view := ansi.Strip(got.View().Content)
+	if strings.Contains(view, "· one") || !strings.Contains(view, "· two") {
+		t.Fatalf("view %q", view)
 	}
 }
 
@@ -1693,7 +1692,7 @@ func TestCtrlCClearsTheBoxBeforeStopping(t *testing.T) {
 	canceled := false
 	m.tab().busy = true
 	m.tab().cancel = func() { canceled = true }
-	m.tab().queue = []string{"stay"}
+	m.tab().queue = steerQueue{"stay"}
 	m.input.SetValue("draft")
 	m.Update(press('c', tea.ModCtrl))
 	if canceled || m.input.Value() != "" || len(m.tab().queue) != 1 || m.quitting {
@@ -1708,7 +1707,7 @@ func TestCtrlCClearsTheBoxBeforeStopping(t *testing.T) {
 func TestEscRecallsTheNewestQueuedLine(t *testing.T) {
 	m := newTestModel(t)
 	m.tab().busy = true
-	m.tab().queue = []string{"first", "second"}
+	m.tab().queue = steerQueue{"first", "second"}
 	m.input.SetValue("typing")
 	m.Update(press(tea.KeyEsc, 0))
 	if m.input.Value() != "typing" || len(m.tab().queue) != 2 {
@@ -1725,10 +1724,159 @@ func TestEscRecallsTheNewestQueuedLine(t *testing.T) {
 	}
 }
 
+type holdChat struct {
+	release chan struct{}
+}
+
+func (h *holdChat) ChatStream(ctx context.Context, _ string, _ []llm.Message, tools []llm.Tool, _ func(llm.StreamKind, string)) (llm.Message, error) {
+	if len(tools) == 0 {
+		return llm.Message{Role: "assistant", Content: llm.Text("title")}, nil
+	}
+	select {
+	case <-ctx.Done():
+		return llm.Message{}, ctx.Err()
+	case <-h.release:
+		return llm.Message{Role: "assistant", Content: llm.Text("ok")}, nil
+	}
+}
+
+func newStartupModel(t *testing.T, queries []string) *model {
+	t.Helper()
+	dir := t.TempDir()
+	hold := &holdChat{release: make(chan struct{})}
+	session := agent.NewSession(hold, "test-model", dir, nil)
+	m := newModel(context.Background(), session, "test-model", dir, "")
+	m.width = 80
+	m.height = 24
+	m.startupQueries = queries
+	m.layout()
+	m.paint()
+	t.Cleanup(func() {
+		if m.tab().cancel != nil {
+			m.tab().cancel()
+		}
+		close(hold.release)
+	})
+	m.Init()
+	return m
+}
+
+func TestStartupQueuesLaterQueries(t *testing.T) {
+	m := newStartupModel(t, []string{"fix the parser", "add a test", "run the tests"})
+	if !m.tab().busy || m.tab().turnID != 1 {
+		t.Fatalf("busy %v turn %d", m.tab().busy, m.tab().turnID)
+	}
+	if len(m.tab().queue) != 2 || m.tab().queue[0] != "add a test" || m.tab().queue[1] != "run the tests" {
+		t.Fatalf("queue %#v", m.tab().queue)
+	}
+	plain := ansi.Strip(m.View().Content)
+	user := strings.Index(plain, "fix the parser")
+	add := strings.Index(plain, "· add a test")
+	run := strings.Index(plain, "· run the tests")
+	if user < 0 || add < user || run < add || strings.Contains(plain, "· fix the parser") {
+		t.Fatalf("view %q", plain)
+	}
+}
+
+func TestStartupFollowUpSendsQueuedQueries(t *testing.T) {
+	m := newStartupModel(t, []string{"fix the parser", "add a test", "run the tests"})
+	updated, cmd := m.Update(turnDoneMsg{tabID: 1, id: 1, answer: "done"})
+	got := updated.(*model)
+	if cmd == nil || !got.tab().busy || got.tab().turnID != 2 || len(got.tab().queue) != 1 || got.tab().queue[0] != "run the tests" {
+		t.Fatalf("busy %v turn %d queue %#v cmd %v", got.tab().busy, got.tab().turnID, got.tab().queue, cmd != nil)
+	}
+	plain := ansi.Strip(got.renderTranscript())
+	if !strings.Contains(plain, "add a test") || strings.Contains(plain, "run the tests") {
+		t.Fatalf("transcript %q", plain)
+	}
+}
+
+func TestStartupAppendsALineTypedWhileBusy(t *testing.T) {
+	m := newStartupModel(t, []string{"fix the parser", "add a test", "run the tests"})
+	m.input.SetValue("also this")
+	m.Update(press(tea.KeyEnter, 0))
+	queue := m.tab().queue
+	if len(queue) != 3 || queue[0] != "add a test" || queue[1] != "run the tests" || queue[2] != "also this" {
+		t.Fatalf("queue %#v", queue)
+	}
+	m.input.SetValue("and that")
+	m.Update(press(tea.KeyEnter, 0))
+	queue = m.tab().queue
+	if len(queue) != 4 || queue[2] != "also this" || queue[3] != "and that" {
+		t.Fatalf("queue %#v", queue)
+	}
+	updated, _ := m.Update(turnDoneMsg{tabID: 1, id: 1, answer: "done"})
+	got := updated.(*model)
+	plain := ansi.Strip(got.renderTranscript())
+	if !strings.Contains(plain, "add a test") || strings.Contains(plain, "also this") || strings.Contains(plain, "run the tests") {
+		t.Fatalf("transcript %q", plain)
+	}
+	if len(got.tab().queue) != 3 || got.tab().queue[0] != "run the tests" {
+		t.Fatalf("queue %#v", got.tab().queue)
+	}
+	updated, _ = got.Update(turnDoneMsg{tabID: 1, id: 2, answer: "done"})
+	got = updated.(*model)
+	plain = ansi.Strip(got.renderTranscript())
+	if !strings.Contains(plain, "run the tests") || strings.Contains(plain, "also this") {
+		t.Fatalf("transcript %q", plain)
+	}
+	if len(got.tab().queue) != 2 || got.tab().queue[0] != "also this" || got.tab().queue[1] != "and that" {
+		t.Fatalf("queue %#v", got.tab().queue)
+	}
+	updated, _ = got.Update(turnDoneMsg{tabID: 1, id: 3, answer: "done"})
+	got = updated.(*model)
+	plain = ansi.Strip(got.renderTranscript())
+	if !strings.Contains(plain, "also this") || strings.Contains(plain, "and that") || len(got.tab().queue) != 1 || got.tab().queue[0] != "and that" {
+		t.Fatalf("transcript %q queue %#v", plain, got.tab().queue)
+	}
+}
+
+func TestStartupEscRecallsTheNewestQuery(t *testing.T) {
+	m := newStartupModel(t, []string{"fix the parser", "add a test", "run the tests"})
+	m.Update(press(tea.KeyEsc, 0))
+	if m.input.Value() != "run the tests" || len(m.tab().queue) != 1 || m.tab().queue[0] != "add a test" {
+		t.Fatalf("value %q queue %#v", m.input.Value(), m.tab().queue)
+	}
+	plain := ansi.Strip(m.View().Content)
+	if strings.Contains(plain, "· run the tests") || !strings.Contains(plain, "· add a test") {
+		t.Fatalf("view %q", plain)
+	}
+}
+
+func TestStartupCtrlCDropsTheQueue(t *testing.T) {
+	m := newStartupModel(t, []string{"fix the parser", "add a test", "run the tests"})
+	m.Update(press('c', tea.ModCtrl))
+	if len(m.tab().queue) != 0 {
+		t.Fatalf("queue %#v", m.tab().queue)
+	}
+	updated, _ := m.Update(turnDoneMsg{tabID: 1, id: 1, err: context.Canceled})
+	got := updated.(*model)
+	if got.tab().busy || got.tab().turnID != 1 || len(got.tab().queue) != 0 {
+		t.Fatalf("busy %v turn %d queue %#v", got.tab().busy, got.tab().turnID, got.tab().queue)
+	}
+	plain := ansi.Strip(got.renderTranscript())
+	if strings.Contains(plain, "add a test") || strings.Contains(plain, "run the tests") {
+		t.Fatalf("transcript %q", plain)
+	}
+}
+
+func TestStartupFailedTurnStillDrains(t *testing.T) {
+	m := newStartupModel(t, []string{"fix the parser", "add a test"})
+	updated, cmd := m.Update(turnDoneMsg{tabID: 1, id: 1, err: errors.New("model failed")})
+	got := updated.(*model)
+	if cmd == nil || !got.tab().busy || got.tab().turnID != 2 || len(got.tab().queue) != 0 {
+		t.Fatalf("busy %v turn %d queue %#v cmd %v", got.tab().busy, got.tab().turnID, got.tab().queue, cmd != nil)
+	}
+	plain := ansi.Strip(got.renderTranscript())
+	if !strings.Contains(plain, "model failed") || !strings.Contains(plain, "add a test") {
+		t.Fatalf("transcript %q", plain)
+	}
+}
+
 func TestQueueBelongsToTheSession(t *testing.T) {
 	m := newTestModel(t)
 	m.tab().busy = true
-	m.tab().queue = []string{"only mine"}
+	m.tab().queue = steerQueue{"only mine"}
 	other := agent.NewSession(openai.New("http://127.0.0.1:1"), "test-model", m.cwd, nil)
 	m.tabs = append(m.tabs, newTab(2, other))
 	m.switchTo(1)

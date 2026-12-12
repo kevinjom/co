@@ -38,33 +38,37 @@ func TestCompactKeepsEarlierTurns(t *testing.T) {
 	got.tab().queue = append(got.tab().queue, "also this")
 	updated, cmd = got.Update(awaitMsg(t, cmd))
 	got = updated.(*model)
-	if cmd == nil || !got.tab().busy || len(got.tab().queue) != 0 {
+	if cmd == nil || !got.tab().busy || len(got.tab().queue) != 1 || got.tab().queue[0] != "also this" {
 		t.Fatalf("busy %v queue %#v cmd %v", got.tab().busy, got.tab().queue, cmd != nil)
 	}
 	plain := ansi.Strip(got.renderTranscript())
 	userAt := strings.Index(plain, "how many files?")
 	summaryAt := strings.Index(plain, "summary")
 	promptAt := strings.Index(plain, prompt)
-	followAt := strings.Index(plain, "also this")
-	if userAt < 0 || summaryAt < userAt || promptAt < summaryAt || followAt < promptAt || !strings.Contains(plain, "Three.") || !strings.Contains(plain[summaryAt:], "said") {
+	if userAt < 0 || summaryAt < userAt || promptAt < summaryAt || strings.Contains(plain, "also this") || !strings.Contains(plain, "Three.") || !strings.Contains(plain[summaryAt:], "said") {
 		t.Fatalf("transcript %q", plain)
 	}
 	if strings.Contains(plain, "/compact-then") {
 		t.Fatal("command was sent as a chat turn")
+	}
+	updated, cmd = got.Update(awaitMsg(t, cmd))
+	got = updated.(*model)
+	if cmd == nil || !got.tab().busy || len(got.tab().queue) != 0 {
+		t.Fatalf("busy %v queue %#v cmd %v", got.tab().busy, got.tab().queue, cmd != nil)
+	}
+	plain = ansi.Strip(got.renderTranscript())
+	if strings.Index(plain, "also this") < strings.Index(plain, prompt) {
+		t.Fatalf("transcript %q", plain)
 	}
 	updated, _ = got.Update(awaitMsg(t, cmd))
 	got = updated.(*model)
 	if got.tab().busy {
 		t.Fatal("turn still running")
 	}
-	msgs := got.session().Messages()
-	if len(msgs) != 7 || msgs[1].Content.Text() != "how many files?" || msgs[3].Role != agent.SummaryRole || msgs[4].Content.Text() != prompt || msgs[5].Content.Text() != "also this" {
-		t.Fatalf("messages %+v", msgs)
-	}
-	if chat.calls != 2 {
+	if chat.calls != 3 {
 		t.Fatalf("calls %d", chat.calls)
 	}
-	if len(chat.withTools) != 2 || chat.withTools[0] || !chat.withTools[1] {
+	if len(chat.withTools) != 3 || chat.withTools[0] || !chat.withTools[1] || !chat.withTools[2] {
 		t.Fatalf("tools on each call %v", chat.withTools)
 	}
 }

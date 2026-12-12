@@ -13,6 +13,8 @@ co session list
 
 With no model selected, a terminal opens the model picker. `/` lists commands there, so `/connect` can save a key before a model is chosen. Esc from that picker quits. Anything else exits and asks for `--model` or `model` in `~/.co/config.yaml`.
 
+`--with text` sends that text as one user message before the prompt. `--with-file path` reads the file. A line whose text is `---` separates queries, and a blank query is dropped. One query is sent before the TUI opens, and the TUI shows the stored messages. Two or more open the TUI with the first query running and the rest on the queue above the box, in order. When a turn ends, the oldest queued line runs as its own turn and the rest stay on the queue. A line typed during a turn is queued the same way. Esc recalls the newest queued line. Ctrl+C while a turn is busy clears the queue and the queries still waiting. When stdin is a terminal and stdout is not, each query runs as its own turn, and the line reader waits after the last one. Stdin that is not a terminal is refused. `--with` and `--with-file` cannot be combined. A query is sent as typed, so `/stats` in the file is a message to the model.
+
 Flags, environment variables, and `config.yaml` are on [Settings](../../setup/settings/).
 
 ## In the session

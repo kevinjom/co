@@ -69,6 +69,9 @@ type tab struct {
 	// queue holds this session's unsent chat lines, oldest first.
 	// They join the conversation only when the current turn finishes.
 	queue []string
+	// compactPrompt is the /compact-then prompt at the front of the queue.
+	// Empty when this session is not compacting.
+	compactPrompt string
 	// draftGen advances when this session's composer text is discarded.
 	draftGen int
 	// pendingPaste counts clipboard reads that have not landed yet.

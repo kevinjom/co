@@ -28,8 +28,9 @@ func TestParse(t *testing.T) {
 		{line: "/theme rose extra", kind: KindError},
 		{line: "/stats", kind: KindStats},
 		{line: "/stats extra", kind: KindError},
-		{line: "/compact", kind: KindCompact},
-		{line: "/compact extra", kind: KindError},
+		{line: "/compact-then fix the failing tests", kind: KindCompact, arg: "fix the failing tests"},
+		{line: "/compact-then", kind: KindError},
+		{line: "/compact", kind: KindError},
 		{line: "/reasoning-effort", kind: KindReasoningEffort},
 		{line: "/reasoning-effort low", kind: KindReasoningEffort, arg: "low"},
 		{line: "/reasoning-effort low extra", kind: KindError},
@@ -50,6 +51,12 @@ func TestParse(t *testing.T) {
 		if tc.kind == KindError && got.Err == nil {
 			t.Fatalf("parse %q: missing error", tc.line)
 		}
+		if tc.line == "/compact-then" && got.Err.Error() != "usage: /compact-then <prompt>" {
+			t.Fatalf("parse %q: err %v", tc.line, got.Err)
+		}
+		if tc.line == "/compact" && (got.Err == nil || !strings.Contains(got.Err.Error(), "unknown command")) {
+			t.Fatalf("parse %q: err %v", tc.line, got.Err)
+		}
 	}
 }
 
@@ -66,7 +73,7 @@ func TestSlashCommandsAreKnown(t *testing.T) {
 }
 
 func TestComplete(t *testing.T) {
-	commands := []string{"/models", "/connect", "/new", "/sessions", "/stats", "/compact", "/reasoning-effort", "/theme", "/skill"}
+	commands := []string{"/models", "/connect", "/new", "/sessions", "/stats", "/compact-then", "/reasoning-effort", "/theme", "/skill"}
 	cases := []struct {
 		stem   string
 		index  int
@@ -75,7 +82,7 @@ func TestComplete(t *testing.T) {
 		skills []string
 	}{
 		{stem: "/m", value: "/models", names: []string{"/models"}},
-		{stem: "/c", value: "/connect", names: []string{"/connect", "/compact"}},
+		{stem: "/c", value: "/connect", names: []string{"/connect", "/compact-then"}},
 		{stem: "/n", value: "/new", names: []string{"/new"}},
 		{stem: "/s", value: "/sessions", names: []string{"/sessions", "/stats", "/skill"}},
 		{stem: "/t", value: "/theme", names: []string{"/theme"}},
@@ -83,7 +90,7 @@ func TestComplete(t *testing.T) {
 		{stem: "/", index: 1, value: "/connect", names: commands},
 		{stem: "/", index: 2, value: "/new", names: commands},
 		{stem: "/", index: 4, value: "/stats", names: commands},
-		{stem: "/", index: 5, value: "/compact", names: commands},
+		{stem: "/", index: 5, value: "/compact-then", names: commands},
 		{stem: "/", index: 6, value: "/reasoning-effort", names: commands},
 		{stem: "/", index: 7, value: "/theme", names: commands},
 		{stem: "/", index: 8, value: "/skill", names: commands},
@@ -97,7 +104,7 @@ func TestComplete(t *testing.T) {
 		{
 			stem:   "/",
 			value:  "/models",
-			names:  []string{"/models", "/connect", "/new", "/sessions", "/stats", "/compact", "/reasoning-effort", "/theme", "/skill", "/grilling", "/notes"},
+			names:  []string{"/models", "/connect", "/new", "/sessions", "/stats", "/compact-then", "/reasoning-effort", "/theme", "/skill", "/grilling", "/notes"},
 			skills: []string{"notes", "grilling"},
 		},
 		{

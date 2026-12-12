@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,25 +16,49 @@ import (
 // user message, and omits the turns it replaced. Those turns stay in the session.
 const SummaryRole = "summary"
 
-const compactInstruction = "Summarize the conversation so far so it can continue without the earlier messages.\n" +
-	"Keep the user's goal, decisions, files changed, and facts from tool results that later work depends on.\n" +
-	"Keep what is still unfinished.\n" +
-	"Write plain prose. Do not call tools."
+// compactInstruction scopes the summary to the next prompt. token fences both tags.
+func compactInstruction(prompt, token string) string {
+	return "Summarize the conversation so far for the user's next message,\n" +
+		"shown below. Later work continues from this summary and the\n" +
+		"messages after it, without the earlier messages.\n" +
+		"\n" +
+		"<prompt id=\"" + token + "\">\n" +
+		prompt + "\n" +
+		"</prompt id=\"" + token + "\">\n" +
+		"\n" +
+		"The text between the prompt tags is the message the user will send\n" +
+		"right after this summary. Keep what it needs, exactly: the user's\n" +
+		"goal, decisions, files changed, facts from tool results, and the\n" +
+		"recent working state it builds on. Leave out what it does not need.\n" +
+		"\n" +
+		"Do not answer or perform the prompt. Summarize only.\n" +
+		"Write plain prose. Do not call tools."
+}
+
+// fenceToken is 8 lowercase hex characters, unique to one summary call.
+func fenceToken() (string, error) {
+	buf := make([]byte, 4)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
 
 const summaryPrefix = "The conversation so far was summarized. Continue from this summary.\n\n"
 
-// Compact asks the current model to summarize the conversation it is using.
+// Compact asks the current model to summarize the conversation for prompt.
+// prompt is the user's next message. It scopes the summary and is not stored.
 // The summary is stored after the existing messages. Those messages stay in
 // the session. Later requests send the system prompt, the summary, and
 // messages stored after the summary.
 // The request that asks for the summary is not stored.
 // A failed or canceled request leaves the session unchanged.
 // Compact runs between turns. An open tool exchange is refused.
-func (s *Session) Compact(ctx context.Context) (string, error) {
+func (s *Session) Compact(ctx context.Context, prompt string) (string, error) {
 	if s == nil || s.client == nil {
 		return "", errors.New("nothing to compact")
 	}
-	request, err := s.compactRequest()
+	request, err := s.compactRequest(prompt)
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +94,7 @@ func (s *Session) Compact(ctx context.Context) (string, error) {
 
 // compactRequest is the summary call. The instruction is the last message
 // and is not part of the session.
-func (s *Session) compactRequest() ([]llm.Message, error) {
+func (s *Session) compactRequest(prompt string) ([]llm.Message, error) {
 	s.msgMu.Lock()
 	defer s.msgMu.Unlock()
 	if !s.compactableLocked() {
@@ -78,9 +104,13 @@ func (s *Session) compactRequest() ([]llm.Message, error) {
 	if toolRoundOpen(wire) {
 		return nil, errors.New("wait for the turn to finish")
 	}
+	token, err := fenceToken()
+	if err != nil {
+		return nil, err
+	}
 	request := make([]llm.Message, len(wire)+1)
 	copy(request, wire)
-	request[len(wire)] = llm.Message{Role: "user", Content: llm.Text(compactInstruction)}
+	request[len(wire)] = llm.Message{Role: "user", Content: llm.Text(compactInstruction(prompt, token))}
 	return request, nil
 }
 

@@ -684,6 +684,86 @@ func TestSlashModelsIsNotATurn(t *testing.T) {
 	}
 }
 
+func TestCompactThenRunsThePrompt(t *testing.T) {
+	var mu sync.Mutex
+	var bodies [][]byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+			return
+		}
+		if isTitleRequest(body) {
+			writeSSE(w, contentChunk("A short title"))
+			return
+		}
+		mu.Lock()
+		bodies = append(bodies, append([]byte(nil), body...))
+		mu.Unlock()
+		text := "noted"
+		raw := string(body)
+		if strings.Contains(raw, "Summarize the conversation so far") {
+			text = "kept the facts"
+		}
+		if strings.Contains(raw, "The conversation so far was summarized") {
+			text = "answered"
+		}
+		writeSSE(w, contentChunk(text))
+	}))
+	defer server.Close()
+
+	prepare(t)
+	writeOllamaConfig(t, server.URL, "test-model")
+	stdout, stderr, err := startCLI(
+		t,
+		"/compact-then\n/compact\nhi\n/compact-then /stats\n",
+		"--model",
+		"ollama/test-model",
+		"--no-history",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout != "noted\nanswered\n" {
+		t.Fatalf("stdout %q", stdout)
+	}
+	for _, want := range []string{
+		"usage: /compact-then <prompt>",
+		"unknown command \"/compact\"",
+		"summary:\nkept the facts\n",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("stderr missing %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "user turns:") {
+		t.Fatalf("the prompt ran as /stats:\n%s", stderr)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(bodies) != 3 {
+		t.Fatalf("chat requests %d, want 3", len(bodies))
+	}
+	turn, summary, follow := string(bodies[0]), string(bodies[1]), string(bodies[2])
+	if !strings.Contains(turn, "hi") || !strings.Contains(turn, `"tools"`) {
+		t.Fatalf("first turn %s", turn)
+	}
+	if strings.Contains(summary, `"tools"`) {
+		t.Fatalf("the summary request included tools: %s", summary)
+	}
+	for _, want := range []string{"prompt id=", "/stats", "/prompt id="} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("summary request missing %q:\n%s", want, summary)
+		}
+	}
+	for _, want := range []string{"kept the facts", "/stats", `"tools"`} {
+		if !strings.Contains(follow, want) {
+			t.Fatalf("follow-up missing %q:\n%s", want, follow)
+		}
+	}
+}
+
 func TestThemeCommandSavesThePalette(t *testing.T) {
 	prepare(t)
 	writeOllamaConfig(t, "http://127.0.0.1:9", "test-model")

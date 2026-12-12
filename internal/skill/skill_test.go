@@ -60,6 +60,30 @@ func TestLoadKeepsAHomeSkill(t *testing.T) {
 	}
 }
 
+func TestLoadReleasesCompactAndReservesCompactThen(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	cwd := t.TempDir()
+	root := filepath.Join(cwd, ".agents", "skills")
+	writeSkill(t, filepath.Join(root, "compact"), "compact", "Old name.", "yes\n")
+	writeSkill(t, filepath.Join(root, "compact-then"), "compact-then", "Shadows a command.", "no\n")
+
+	cat := Load(cwd, t.TempDir())
+	if _, ok := cat.Get("compact"); !ok {
+		t.Fatal("compact did not load")
+	}
+	if _, ok := cat.Get("compact-then"); ok {
+		t.Fatal("compact-then loaded")
+	}
+	log := buf.String()
+	if !strings.Contains(log, "compact-then") || !strings.Contains(log, "shadows a command") {
+		t.Fatalf("log %s", log)
+	}
+}
+
 func TestLoadMissingRootsAreEmpty(t *testing.T) {
 	cat := Load(t.TempDir(), t.TempDir())
 	if len(cat.List()) != 0 {

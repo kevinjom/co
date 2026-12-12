@@ -797,7 +797,7 @@ func (m *model) submit() tea.Cmd {
 			m.addBlock(block{kind: blockError, text: "wait for the turn to finish"})
 			return nil
 		}
-		return m.startCompact(m.tab())
+		return m.startCompact(m.tab(), parsed.Arg)
 	case command.KindReasoningEffort:
 		m.clearComposer()
 		if m.session() == nil {
@@ -917,8 +917,9 @@ func (m *model) startTurn(item *tab, lines []string) tea.Cmd {
 	return tea.Batch(waitPipe(pipe), m.spin.Tick)
 }
 
-// startCompact summarizes the session on screen. The earlier turns stay put.
-func (m *model) startCompact(item *tab) tea.Cmd {
+// startCompact summarizes the session for prompt, which waits in the queue.
+// The earlier turns stay put.
+func (m *model) startCompact(item *tab, prompt string) tea.Cmd {
 	if item == nil || item.session == nil {
 		return nil
 	}
@@ -926,6 +927,8 @@ func (m *model) startCompact(item *tab) tea.Cmd {
 	item.busy = true
 	item.state = statusWorking
 	item.activity = "compacting"
+	item.queue = append(item.queue, prompt)
+	item.compactPrompt = prompt
 	if item.id == m.tab().id {
 		m.layout()
 		m.paint()
@@ -941,7 +944,7 @@ func (m *model) startCompact(item *tab) tea.Cmd {
 	session := item.session
 	go func() {
 		started := time.Now()
-		summary, err := session.Compact(ctx)
+		summary, err := session.Compact(ctx, prompt)
 		pipe.push(compactDoneMsg{
 			tabID:   tabID,
 			id:      turn,
@@ -1088,6 +1091,8 @@ func (m *model) finishCompact(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		return m, m.listen(item)
 	}
 	m.stopTurn(item)
+	prompt := item.compactPrompt
+	item.compactPrompt = ""
 	if m.ctx.Err() != nil {
 		m.exitErr = m.ctx.Err()
 		m.quitting = true
@@ -1109,6 +1114,10 @@ func (m *model) finishCompact(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	default:
 		item.state = statusError
 		item.blocks = append(item.blocks, block{kind: blockError, text: msg.err.Error()})
+		if prompt != "" && len(item.queue) > 0 && item.queue[0] == prompt {
+			item.queue = item.queue[1:]
+			m.restoreCompactCommand(item, prompt)
+		}
 	}
 	cmd := m.drainQueue(item)
 	if item.id == m.tab().id {
@@ -1122,6 +1131,23 @@ func (m *model) finishCompact(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m, m.input.Focus()
+}
+
+// restoreCompactCommand puts the failed command back in this session's box
+// when that box is empty.
+func (m *model) restoreCompactCommand(item *tab, prompt string) {
+	command := "/compact-then " + prompt
+	if item.id == m.tab().id {
+		if strings.TrimSpace(m.input.Value()) != "" {
+			return
+		}
+		m.input.SetValue(command)
+		return
+	}
+	if strings.TrimSpace(item.draft) != "" {
+		return
+	}
+	item.draft = command
 }
 
 func (m *model) onEvents(msg eventMsg) tea.Cmd {

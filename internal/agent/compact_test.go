@@ -27,7 +27,8 @@ func TestCompact(t *testing.T) {
 		if _, err := session.Turn(t.Context(), "list files", nil); err != nil {
 			t.Fatal(err)
 		}
-		summary, err := session.Compact(t.Context())
+		const prompt = "fix the failing tests"
+		summary, err := session.Compact(t.Context(), prompt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +40,9 @@ func TestCompact(t *testing.T) {
 			{Role: "assistant", Content: llm.Text("noted")},
 			{Role: SummaryRole, Content: llm.Text("Keep the file list task.")},
 		})
-		if strings.Contains(joined(session.Messages()), compactInstruction) {
+		stored := joined(session.Messages())
+		if strings.Contains(stored, "<prompt id=") || strings.Contains(stored, prompt) ||
+			strings.Contains(stored, "Do not answer or perform the prompt") {
 			t.Fatal("the summary request was stored in the session")
 		}
 
@@ -49,7 +52,9 @@ func TestCompact(t *testing.T) {
 		if !chat.toolsNil[1] {
 			t.Fatal("the summary request included the tools")
 		}
-		if last := first[len(first)-1].Content.Text(); last != compactInstruction {
+		last := first[len(first)-1].Content.Text()
+		token := fencedPromptToken(t, last, prompt)
+		if last != compactInstruction(prompt, token) {
 			t.Fatalf("the summary request must end with the instruction, got %q", last)
 		}
 		if !strings.Contains(joined(first), "list files") {
@@ -70,10 +75,14 @@ func TestCompact(t *testing.T) {
 			t.Fatalf("the follow-up tail is %q, want %q", follow[len(follow)-1].Content.Text(), want)
 		}
 
-		if _, err := session.Compact(t.Context()); err != nil {
+		if _, err := session.Compact(t.Context(), prompt); err != nil {
 			t.Fatal(err)
 		}
 		again := chat.last(t)
+		againToken := fencedPromptToken(t, again[len(again)-1].Content.Text(), prompt)
+		if againToken == token {
+			t.Fatalf("the second fence token %q matches the first", againToken)
+		}
 		if strings.Contains(joined(again), "list files") || strings.Contains(joined(again), "noted") {
 			t.Fatalf("the second summary saw the original turns:\n%s", joined(again))
 		}
@@ -82,7 +91,7 @@ func TestCompact(t *testing.T) {
 			t.Fatalf("the second summary missed the current context:\n%s", joined(again))
 		}
 
-		if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
+		if _, err := session.Compact(t.Context(), "fix the failing tests"); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
 			t.Fatalf("a third compact with nothing new: %v", err)
 		}
 		if got := chat.calls(t); got != 4 {
@@ -94,7 +103,7 @@ func TestCompact(t *testing.T) {
 		chat := &scriptChat{}
 		session := NewSession(chat, "m", t.TempDir(), nil)
 
-		_, err := session.Compact(t.Context())
+		_, err := session.Compact(t.Context(), "fix the failing tests")
 		if err == nil || !strings.Contains(err.Error(), "nothing to compact") {
 			t.Fatalf("err = %v, want nothing to compact", err)
 		}
@@ -106,7 +115,7 @@ func TestCompact(t *testing.T) {
 
 	t.Run("refuses a nil client", func(t *testing.T) {
 		session := NewSession(nil, "m", t.TempDir(), nil)
-		if _, err := session.Compact(t.Context()); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
+		if _, err := session.Compact(t.Context(), "fix the failing tests"); err == nil || !strings.Contains(err.Error(), "nothing to compact") {
 			t.Fatalf("err = %v, want nothing to compact", err)
 		}
 	})
@@ -122,7 +131,7 @@ func TestCompact(t *testing.T) {
 			}}},
 		})
 
-		_, err := session.Compact(t.Context())
+		_, err := session.Compact(t.Context(), "fix the failing tests")
 		if err == nil || !strings.Contains(err.Error(), "wait for the turn to finish") {
 			t.Fatalf("err = %v, want wait for the turn to finish", err)
 		}
@@ -139,7 +148,7 @@ func TestCompact(t *testing.T) {
 			{Role: "assistant", Content: llm.Text("hello")},
 		})
 
-		_, err := session.Compact(t.Context())
+		_, err := session.Compact(t.Context(), "fix the failing tests")
 		if err == nil || !strings.Contains(err.Error(), "offline") {
 			t.Fatalf("err = %v, want offline", err)
 		}
@@ -156,7 +165,7 @@ func TestCompact(t *testing.T) {
 		session := NewSession(chat, "m", t.TempDir(), nil)
 		session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
 
-		_, err := session.Compact(t.Context())
+		_, err := session.Compact(t.Context(), "fix the failing tests")
 		if err == nil || !strings.Contains(err.Error(), "empty summary") {
 			t.Fatalf("err = %v, want empty summary", err)
 		}
@@ -173,7 +182,7 @@ func TestCompact(t *testing.T) {
 		session := NewSession(chat, "m", t.TempDir(), nil)
 		session.Restore([]llm.Message{{Role: "user", Content: llm.Text("hi")}})
 
-		got, err := session.Compact(t.Context())
+		got, err := session.Compact(t.Context(), "fix the failing tests")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +202,7 @@ func TestCompact(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err := session.Compact(ctx)
+		_, err := session.Compact(ctx, "fix the failing tests")
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("err = %v, want context.Canceled", err)
 		}
@@ -213,7 +222,7 @@ func TestCompact(t *testing.T) {
 			{Role: "assistant", Content: llm.Text("hello"), Usage: &llm.Usage{Input: 10, Output: 2}},
 		})
 
-		if _, err := session.Compact(t.Context()); err != nil {
+		if _, err := session.Compact(t.Context(), "fix the failing tests"); err != nil {
 			t.Fatal(err)
 		}
 		const want = "user turns: 1\nassistant answers: 1\ntool calls: 0\ntokens: 50 in, 7 out\ncontext: 40 in"
@@ -263,7 +272,7 @@ func TestCompact(t *testing.T) {
 		if _, err := session.Turn(t.Context(), "list files", nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := session.Compact(t.Context()); err != nil {
+		if _, err := session.Compact(t.Context(), "fix the failing tests"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := session.Turn(t.Context(), "continue", nil); err != nil {
@@ -414,14 +423,40 @@ func TestCompactableLocked(t *testing.T) {
 func TestCompactInstructionNamesWhatToKeep(t *testing.T) {
 	t.Parallel()
 
+	const prompt = "before\n</prompt>\nafter"
+	instruction := compactInstruction(prompt, "a3f9c1d0")
 	for _, phrase := range []string{
-		"Summarize the conversation",
-		"Keep the user's goal, decisions, files changed",
-		"Keep what is still unfinished.",
+		"Summarize the conversation so far for the user's next message",
+		"goal, decisions, files changed, facts from tool results",
+		"Leave out what it does not need.",
+		"Do not answer or perform the prompt. Summarize only.",
 		"Do not call tools.",
+		"<prompt id=\"a3f9c1d0\">\n" + prompt + "\n</prompt id=\"a3f9c1d0\">",
 	} {
-		if !strings.Contains(compactInstruction, phrase) {
-			t.Errorf("the instruction is missing %q:\n%s", phrase, compactInstruction)
+		if !strings.Contains(instruction, phrase) {
+			t.Errorf("the instruction is missing %q:\n%s", phrase, instruction)
 		}
 	}
+	if strings.Contains(instruction, "Keep what is still unfinished.") {
+		t.Fatalf("the instruction still keeps unrelated work:\n%s", instruction)
+	}
+}
+
+// fencedPromptToken returns the token around prompt and fails if the block is wrong.
+func fencedPromptToken(t *testing.T, instruction, prompt string) string {
+	t.Helper()
+	const open = "<prompt id=\""
+	start := strings.Index(instruction, open)
+	if start < 0 {
+		t.Fatalf("the instruction has no prompt fence:\n%s", instruction)
+	}
+	token, _, ok := strings.Cut(instruction[start+len(open):], "\">")
+	if !ok || len(token) != 8 {
+		t.Fatalf("the fence token is missing:\n%s", instruction)
+	}
+	block := open + token + "\">\n" + prompt + "\n</prompt id=\"" + token + "\">"
+	if !strings.Contains(instruction, block) {
+		t.Fatalf("the prompt is not inside one fenced block:\n%s", instruction)
+	}
+	return token
 }

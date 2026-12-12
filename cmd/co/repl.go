@@ -58,7 +58,7 @@ func lineRepl(cmd *cobra.Command, signals *signalSession, app *command.App) erro
 		if line == "" {
 			continue
 		}
-		if handled, err := runLineCommand(cmd, signals, app, line); handled {
+		if handled, err := runLineCommand(cmd, signals, app, lines, line); handled {
 			if errors.Is(err, errQuit) {
 				return nil
 			}
@@ -72,41 +72,49 @@ func lineRepl(cmd *cobra.Command, signals *signalSession, app *command.App) erro
 		if session == nil {
 			return usageError(fmt.Errorf("model is required: set --model as provider/model-id, or set model in ~/.co/config.yaml"))
 		}
-
-		wrote := false
-		session.SetAsker(lineAsker(cmd.ErrOrStderr(), lines.read, interactive))
-		answer, err := session.Turn(signals.ctx, line, func(ev agent.Event) {
-			switch ev := ev.(type) {
-			case agent.AnswerDelta:
-				fmt.Fprint(cmd.OutOrStdout(), ev.Text)
-				wrote = true
-			case agent.ReasoningDelta:
-				fmt.Fprint(cmd.ErrOrStderr(), ev.Text)
-			case agent.ToolStart:
-				fmt.Fprintf(cmd.ErrOrStderr(), "tool %s %s\n", ev.Name, ev.Detail)
-			case agent.ToolDone:
-				if ev.Err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "tool %s error: %s\n", ev.ID, ev.Err)
-				}
-			default:
-				panic(fmt.Sprintf("unhandled agent event %T", ev))
-			}
-		})
-		if wrote {
-			fmt.Fprintln(cmd.OutOrStdout())
-		} else if err == nil && answer != "" {
-			fmt.Fprintln(cmd.OutOrStdout(), answer)
-		}
-		if err != nil {
-			if signals.ctx.Err() != nil {
-				return signals.err()
-			}
+		if err := runLineTurn(cmd, signals, session, lines, interactive, line); err != nil {
 			return err
 		}
 	}
 }
 
-func runLineCommand(cmd *cobra.Command, signals *signalSession, app *command.App, line string) (bool, error) {
+// runLineTurn sends one line as a user message and prints the turn.
+// The line is not parsed as a command.
+func runLineTurn(cmd *cobra.Command, signals *signalSession, session *agent.Session, lines *lineReader, interactive bool, line string) error {
+	wrote := false
+	session.SetAsker(lineAsker(cmd.ErrOrStderr(), lines.read, interactive))
+	answer, err := session.Turn(signals.ctx, line, func(ev agent.Event) {
+		switch ev := ev.(type) {
+		case agent.AnswerDelta:
+			fmt.Fprint(cmd.OutOrStdout(), ev.Text)
+			wrote = true
+		case agent.ReasoningDelta:
+			fmt.Fprint(cmd.ErrOrStderr(), ev.Text)
+		case agent.ToolStart:
+			fmt.Fprintf(cmd.ErrOrStderr(), "tool %s %s\n", ev.Name, ev.Detail)
+		case agent.ToolDone:
+			if ev.Err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "tool %s error: %s\n", ev.ID, ev.Err)
+			}
+		default:
+			panic(fmt.Sprintf("unhandled agent event %T", ev))
+		}
+	})
+	if wrote {
+		fmt.Fprintln(cmd.OutOrStdout())
+	} else if err == nil && answer != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), answer)
+	}
+	if err != nil {
+		if signals.ctx.Err() != nil {
+			return signals.err()
+		}
+		return err
+	}
+	return nil
+}
+
+func runLineCommand(cmd *cobra.Command, signals *signalSession, app *command.App, lines *lineReader, line string) (bool, error) {
 	in := cmd.InOrStdin()
 	interactive := isTerminal(in)
 	parsed := command.Parse(line, skillNames(app))
@@ -204,7 +212,7 @@ func runLineCommand(cmd *cobra.Command, signals *signalSession, app *command.App
 			fmt.Fprintln(stderr, "select a model with /models")
 			return true, nil
 		}
-		summary, err := session.Compact(signals.ctx)
+		summary, err := session.Compact(signals.ctx, parsed.Arg)
 		if err != nil {
 			if signals.ctx.Err() != nil {
 				return true, signals.err()
@@ -213,6 +221,9 @@ func runLineCommand(cmd *cobra.Command, signals *signalSession, app *command.App
 			return true, nil
 		}
 		fmt.Fprintf(stderr, "summary:\n%s\n", summary)
+		if err := runLineTurn(cmd, signals, session, lines, interactive, parsed.Arg); err != nil {
+			return true, err
+		}
 		return true, nil
 	case command.KindConnect:
 		if parsed.Arg == "" {

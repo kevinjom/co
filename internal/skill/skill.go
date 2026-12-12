@@ -52,7 +52,7 @@ var reserved = map[string]bool{
 	"sessions":         true,
 	"theme":            true,
 	"skill":            true,
-	"compact":          true,
+	"compact-then":     true,
 	"reasoning-effort": true,
 }
 

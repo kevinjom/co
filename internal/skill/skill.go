@@ -1,4 +1,5 @@
-// Package skill loads Agent Skills from the working directory and the home directory.
+// Package skill loads Agent Skills from the working directory and from two
+// directories under the user's home.
 package skill
 
 import (
@@ -56,14 +57,16 @@ var reserved = map[string]bool{
 	"reasoning-effort": true,
 }
 
-// Load reads skills from <cwd>/.agents/skills and <home>/.co/skills.
-// A missing root is empty. The same name in the project replaces the home skill.
-// A directory that breaks the spec is skipped and logged.
+// Load reads <home>/.agents/skills, then <home>/.co/skills, then
+// <cwd>/.agents/skills. A missing root is empty. The same name in a later
+// root replaces the earlier skill. A directory that breaks the spec is
+// skipped and logged.
 func Load(cwd, home string) *Catalog {
 	cat := &Catalog{
 		byName: map[string]Skill{},
 		order:  []string{},
 	}
+	cat.scan(filepath.Join(home, ".agents", "skills"), false)
 	cat.scan(filepath.Join(home, ".co", "skills"), false)
 	cat.scan(filepath.Join(cwd, ".agents", "skills"), true)
 	sort.Strings(cat.order)

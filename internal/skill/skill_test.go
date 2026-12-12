@@ -46,6 +46,68 @@ func TestLoadProjectOverridesHome(t *testing.T) {
 	}
 }
 
+func TestLoadPrefersEarlierRoots(t *testing.T) {
+	cwd := t.TempDir()
+	home := t.TempDir()
+	writeSkill(t, filepath.Join(home, ".agents", "skills", "grilling"), "grilling", "Shared grilling.", "shared-grilling\n")
+	writeSkill(t, filepath.Join(home, ".co", "skills", "grilling"), "grilling", "Co grilling.", "co-grilling\n")
+	writeSkill(t, filepath.Join(cwd, ".agents", "skills", "grilling"), "grilling", "Project grilling.", "project-grilling\n")
+	writeSkill(t, filepath.Join(home, ".agents", "skills", "notes"), "notes", "Shared notes.", "shared-notes\n")
+	writeSkill(t, filepath.Join(home, ".co", "skills", "notes"), "notes", "Co notes.", "co-notes\n")
+	writeSkill(t, filepath.Join(home, ".agents", "skills", "openspec"), "openspec", "Shared openspec.", "shared-openspec\n")
+
+	cat := Load(cwd, home)
+
+	grilling, ok := cat.Get("grilling")
+	if !ok {
+		t.Fatal("missing grilling")
+	}
+	if grilling.Description != "Project grilling." || grilling.Dir != ".agents/skills/grilling" {
+		t.Fatalf("grilling %+v", grilling)
+	}
+	if !strings.Contains(grilling.Body, "project-grilling") {
+		t.Fatalf("grilling body %q", grilling.Body)
+	}
+
+	notes, ok := cat.Get("notes")
+	if !ok {
+		t.Fatal("missing notes")
+	}
+	if notes.Description != "Co notes." || notes.Dir != "" || !strings.Contains(notes.Body, "co-notes") {
+		t.Fatalf("notes %+v", notes)
+	}
+
+	openspec, ok := cat.Get("openspec")
+	if !ok {
+		t.Fatal("missing openspec")
+	}
+	if openspec.Description != "Shared openspec." || openspec.Dir != "" {
+		t.Fatalf("openspec %+v", openspec)
+	}
+	if !strings.Contains(openspec.Body, "shared-openspec") {
+		t.Fatalf("openspec body %q", openspec.Body)
+	}
+}
+
+func TestLoadSkipsReservedNameInAgentsSkills(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	home := t.TempDir()
+	writeSkill(t, filepath.Join(home, ".agents", "skills", "skill"), "skill", "Shadows a command.", "no\n")
+
+	cat := Load(t.TempDir(), home)
+	if _, ok := cat.Get("skill"); ok {
+		t.Fatal("skill loaded")
+	}
+	log := buf.String()
+	if !strings.Contains(log, "skill") || !strings.Contains(log, "shadows a command") {
+		t.Fatalf("log %s", log)
+	}
+}
+
 func TestLoadKeepsAHomeSkill(t *testing.T) {
 	cwd := t.TempDir()
 	home := t.TempDir()

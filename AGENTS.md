@@ -17,4 +17,5 @@ Read the skill file and follow it.
 - Scratch comparisons stay outside this repo and get deleted when done.
 - Fix the bug you reproduced. Leave speculative refactors alone.
 - Spec'd product changes go through OpenSpec: explore, then propose, and stop. Apply only when asked.
+- When user-facing behavior, commands, flags, tools, or configuration change, update the docs in `site/`.
 - Before you finish a code change, run `make test` and `make lint`. Both must pass.

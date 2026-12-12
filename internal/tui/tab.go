@@ -68,7 +68,7 @@ type tab struct {
 	held *string
 	// queue holds this session's unsent chat lines, oldest first.
 	// They join the conversation only when the current turn finishes.
-	queue []string
+	queue steerQueue
 	// compactPrompt is the /compact-then prompt at the front of the queue.
 	// Empty when this session is not compacting.
 	compactPrompt string
@@ -90,7 +90,7 @@ func newTab(id int, session *agent.Session) tab {
 		title:   newSessionTitle,
 		state:   statusNew,
 		follow:  true,
-		queue:   []string{},
+		queue:   steerQueue{},
 	}
 	if session != nil {
 		if title := session.Title(); title != "" {

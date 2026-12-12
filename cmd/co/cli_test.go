@@ -12,11 +12,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/kevinjom/co/internal/command"
 	"github.com/kevinjom/co/internal/config"
 	"github.com/kevinjom/co/internal/llm"
 	"github.com/kevinjom/co/internal/logs"
@@ -1109,6 +1111,201 @@ func TestWithAndWithFileConflict(t *testing.T) {
 	if strings.Contains(stderr, "Usage:") {
 		t.Fatalf("usage leaked %q", stderr)
 	}
+}
+
+func TestSplitQueries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{
+			name: "two queries",
+			text: "fix the parser\n---\nadd a test",
+			want: []string{"fix the parser", "add a test"},
+		},
+		{
+			name: "spaced separator",
+			text: "fix the parser\n  ---  \nadd a test",
+			want: []string{"fix the parser", "add a test"},
+		},
+		{
+			name: "blank query dropped",
+			text: "fix the parser\n---\n \n---\nadd a test",
+			want: []string{"fix the parser", "add a test"},
+		},
+		{
+			name: "no separator",
+			text: "fix the parser",
+			want: []string{"fix the parser"},
+		},
+		{
+			name: "dashes inside a line",
+			text: "use --- in place",
+			want: []string{"use --- in place"},
+		},
+		{
+			name: "longer dash line",
+			text: "fix the parser\n----\nadd a test",
+			want: []string{"fix the parser\n----\nadd a test"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := splitQueries(tt.text)
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("splitQueries() = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWithFileSeparatorsOnly(t *testing.T) {
+	prepare(t)
+	path := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(path, []byte("---\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := startCLI(t, "", "--with-file", path)
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "--with-file requires a non-empty prompt") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestWithFilePipedStdin(t *testing.T) {
+	prepare(t)
+	path := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(path, []byte("fix the parser\n---\nadd a test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err := startCLI(t, "", "--with-file", path)
+	var exitErr *exitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 2 {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(err.Error(), "startup prompt cannot be combined with piped stdin") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(stderr, "Usage:") {
+		t.Fatalf("usage leaked %q", stderr)
+	}
+}
+
+func TestStartupFile(t *testing.T) {
+	var mu sync.Mutex
+	var bodies [][]byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+			return
+		}
+		if r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		if isTitleRequest(body) {
+			writeSSE(w, contentChunk("A short title"))
+			return
+		}
+		mu.Lock()
+		bodies = append(bodies, append([]byte{}, body...))
+		n := len(bodies)
+		mu.Unlock()
+		switch n {
+		case 1:
+			writeSSE(w, contentChunk("one"))
+		case 2:
+			writeSSE(w, contentChunk("two"))
+		default:
+			writeSSE(w, contentChunk("three"))
+		}
+	}))
+	defer server.Close()
+
+	prepare(t)
+	writeOllamaConfig(t, server.URL, "test-model")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	cat, err := provider.Load(provider.LoadOptions{
+		Home:       home,
+		ProjectDir: cwd,
+		FlagModel:  "ollama/test-model",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := command.New(cat, home, cwd, true, 4)
+	defer app.Close()
+	if err := app.Activate(t.Context(), "ollama/test-model"); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd, err := newRootCmd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.SetOut(&stdout)
+	cmd.SetErr(&stderr)
+	cmd.SetIn(strings.NewReader(""))
+	signals := startSignals(t.Context())
+	defer signals.close()
+
+	err = runStartupQueries(cmd, signals, app, []string{"fix the parser", "add a test", "/stats"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "one\ntwo\nthree\n" {
+		t.Fatalf("stdout %q stderr %q", stdout.String(), stderr.String())
+	}
+	mu.Lock()
+	got := append([][]byte{}, bodies...)
+	mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("turns %d", len(got))
+	}
+	if !slices.Equal(userTexts(t, got[0]), []string{"fix the parser"}) {
+		t.Fatalf("first turn %#v", userTexts(t, got[0]))
+	}
+	if !slices.Equal(userTexts(t, got[1]), []string{"fix the parser", "add a test"}) {
+		t.Fatalf("second turn %#v", userTexts(t, got[1]))
+	}
+	if !slices.Equal(userTexts(t, got[2]), []string{"fix the parser", "add a test", "/stats"}) {
+		t.Fatalf("third turn %#v", userTexts(t, got[2]))
+	}
+}
+
+func userTexts(t *testing.T, body []byte) []string {
+	t.Helper()
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	texts := []string{}
+	for _, msg := range payload.Messages {
+		if msg.Role == "user" {
+			texts = append(texts, msg.Content)
+		}
+	}
+	return texts
 }
 
 func TestOllamaUsesTheRunningModel(t *testing.T) {

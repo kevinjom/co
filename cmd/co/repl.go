@@ -19,9 +19,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func repl(cmd *cobra.Command, signals *signalSession, app *command.App, cwd string, clearScrollback bool, themeName string) error {
+func repl(cmd *cobra.Command, signals *signalSession, app *command.App, cwd string, clearScrollback bool, themeName string, startup []string) error {
 	if isTerminal(cmd.InOrStdin()) && isTerminal(cmd.OutOrStdout()) {
-		err := tui.Run(signals.ctx, app, cwd, clearScrollback, themeName)
+		err := tui.Run(signals.ctx, app, cwd, clearScrollback, themeName, startup)
 		if err != nil && signals.ctx.Err() != nil {
 			return signals.err()
 		}

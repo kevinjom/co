@@ -43,6 +43,8 @@ max-tool-rounds: 64
 | | `CO_LOG_RETENTION_DAYS` | `log-retention-days` | Days of log files to keep. Default 3. |
 | `--model` | `CO_MODEL` | `model` | `provider/model-id` for this process. The file value is the default model. |
 | `--resume` | `CO_RESUME` | | A session id, or `latest` for the newest session in this directory. Not read from the file. |
+| `--with` | | | One user message sent before the prompt. Not read from the file. |
+| `--with-file` | | | User messages read from a file. A line of `---` separates queries. Not read from the file. |
 | `--no-history` | `CO_NO_HISTORY` | `no-history` | Do not write the transcript. |
 | `--clear-scrollback` | `CO_CLEAR_SCROLLBACK` | `clear-scrollback` | Erase the terminal scrollback before the TUI starts. Off unless set. |
 | `--max-tool-rounds` | `CO_MAX_TOOL_ROUNDS` | `max-tool-rounds` | Model calls that may include tools. Default 64. The next call has no tools. |

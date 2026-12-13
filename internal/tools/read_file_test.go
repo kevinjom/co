@@ -27,8 +27,10 @@ func TestReadFileReportsLineCountAndTruncates(t *testing.T) {
 	}
 
 	var big strings.Builder
-	const total = 400
 	line := strings.Repeat("a", 100)
+	// Past the byte cap, with the line limit above the file, so the cut is from bytes.
+	total := maxReadBytes/len(line) + 10
+	big.Grow(total * (len(line) + 1))
 	for i := range total {
 		if i > 0 {
 			big.WriteByte('\n')
@@ -40,15 +42,110 @@ func TestReadFileReportsLineCountAndTruncates(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err = readFileWindow(t.Context(), large, 1, 1, 1000)
+	got, err = readFileWindow(t.Context(), large, 1, 1, total)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "lines: 400\n") {
-		t.Fatalf("missing line count: %q", got)
+	if !strings.Contains(got, fmt.Sprintf("lines: %d\n", total)) {
+		t.Fatalf("missing line count: %q", got[:80])
 	}
 	if !strings.Contains(got, "truncated: true\n") {
 		t.Fatalf("missing truncation marker: %q", got)
+	}
+}
+
+func TestReadFileKeepsBlankLines(t *testing.T) {
+	root := t.TempDir()
+	full := filepath.Join(root, "blank.txt")
+	if err := os.WriteFile(full, []byte("a\n\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readFileWindow(t.Context(), full, 1, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "lines: 3\n1|a\n2|\n3|b"
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+func TestReadFileMarksAShortLineWindow(t *testing.T) {
+	root := t.TempDir()
+	full := filepath.Join(root, "n.txt")
+	if err := os.WriteFile(full, []byte("a\nb\nc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readFileWindow(t.Context(), full, 1, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "truncated: true\n") || !strings.Contains(got, "1|a") || strings.Contains(got, "2|b") {
+		t.Fatalf("short window: %q", got)
+	}
+
+	got, err = readFileWindow(t.Context(), full, 1, 1, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "truncated: true") {
+		t.Fatalf("full window marked truncated: %q", got)
+	}
+}
+
+func TestReadFileNamesALineThatDoesNotFit(t *testing.T) {
+	root := t.TempDir()
+	first := strings.Repeat("a", maxReadBytes-len("1|")-1)
+	full := filepath.Join(root, "edge.txt")
+	if err := os.WriteFile(full, []byte(first+"\nsecond\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readFileWindow(t.Context(), full, 1, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "truncated: true\n") || !strings.Contains(got, "cut: 2\ncolumn: 1\n") {
+		t.Fatalf("header: %q", got[:80])
+	}
+	if strings.Contains(got, "2|second") {
+		t.Fatalf("kept the line that did not fit: %q", got[len(got)-40:])
+	}
+
+	rest, err := readFileWindow(t.Context(), full, 2, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(rest, "truncated: true") || !strings.Contains(rest, "2|second") {
+		t.Fatalf("continuation: %q", rest)
+	}
+}
+
+func TestReadFileCutsWhenARuneDoesNotFit(t *testing.T) {
+	root := t.TempDir()
+	// Leave one byte of room, which is not enough for a 3-byte rune.
+	first := strings.Repeat("a", maxReadBytes-len("1|")-1-4)
+	full := filepath.Join(root, "rune.txt")
+	if err := os.WriteFile(full, []byte(first+"\n你\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readFileWindow(t.Context(), full, 1, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "cut: 2\ncolumn: 1\n") || strings.Contains(got, "你") {
+		t.Fatalf("header: %q", got[:120])
+	}
+
+	rest, err := readFileWindow(t.Context(), full, 2, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rest, "2|你") {
+		t.Fatalf("continuation: %q", rest)
 	}
 }
 

@@ -12,7 +12,7 @@ MCP servers in `~/.co/mcp.yaml` add `mcp_search` and `mcp_call`. See [MCP](../..
 | Tool | What it does |
 | --- | --- |
 | `list_dir` | Lists one directory level. `path` defaults to `.`. |
-| `read_file` | Reads a window of a text file. Defaults to 200 lines from line 1. A cut line names the column to pass to continue it. |
+| `read_file` | Reads a window of a text file. Defaults to 2000 lines from line 1, and stops at 256 KiB. A window that stops early says `truncated: true`. A cut names the line and the column to continue from. |
 | `create_file` | Creates a new file. Fails if the path already exists. |
 | `edit_file` | Replaces one snippet that appears once. Other bytes stay as they are. |
 | `bash` | Runs a shell command. See [Bash](../../tools/bash/). |

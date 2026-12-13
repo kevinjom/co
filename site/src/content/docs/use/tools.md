@@ -13,7 +13,7 @@ MCP servers in `~/.co/mcp.yaml` add `mcp_search` and `mcp_call`. See [MCP](../..
 | --- | --- |
 | `list_dir` | Lists one directory level. `path` defaults to `.`. |
 | `read_file` | Reads a window of a text file. Defaults to 2000 lines from line 1, and stops at 256 KiB. A window that stops early says `truncated: true`. A cut names the line and the column to continue from. |
-| `create_file` | Creates a new file. Fails if the path already exists. |
+| `create_file` | Creates a file. Overwrites the path if it already exists. |
 | `edit_file` | Replaces one snippet that appears once. Other bytes stay as they are. |
 | `bash` | Runs a shell command. See [Bash](../../tools/bash/). |
 | `ask_user` | Asks you one question, then continues the same turn. |
@@ -32,7 +32,7 @@ MCP servers in `~/.co/mcp.yaml` add `mcp_search` and `mcp_call`. See [MCP](../..
 
 `co` resolves each path the model passes to a file tool. A path that leaves the working directory is rejected, including a symlink that points outside it.
 
-`create_file` only creates a file that is not already there. `edit_file` replaces one snippet that appears once in the file.
+`create_file` creates a file and overwrites it when the path already exists. `edit_file` replaces one snippet that appears once in the file.
 
 Line and column numbers start at 1. A language-server result may name a file outside the working directory. That result does not include the file body. Rename, formatting, and code actions are not tools.
 

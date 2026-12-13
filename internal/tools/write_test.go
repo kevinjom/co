@@ -103,10 +103,11 @@ func TestCreateFile(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses to overwrite existing file", func(t *testing.T) {
+	t.Run("overwrites an existing file and keeps its mode", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		set := New(root)
+		full := filepath.Join(root, "file.txt")
 
 		if _, err := set.Run(t.Context(), "create_file", map[string]any{
 			"path":     "file.txt",
@@ -114,24 +115,70 @@ func TestCreateFile(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("initial create failed: %v", err)
 		}
+		if err := os.Chmod(full, 0o600); err != nil {
+			t.Fatal(err)
+		}
 
-		_, err := set.Run(t.Context(), "create_file", map[string]any{
+		got, err := set.Run(t.Context(), "create_file", map[string]any{
 			"path":     "file.txt",
 			"contents": "replacement",
 		})
-		if err == nil {
-			t.Fatal("expected error when file already exists, got nil")
+		if err != nil {
+			t.Fatalf("overwrite failed: %v", err)
 		}
-		if !strings.Contains(err.Error(), "already exists") {
-			t.Fatalf("error %q does not contain 'already exists'", err.Error())
+		const wantResult = "created file.txt (11 bytes)"
+		if got != wantResult {
+			t.Fatalf("result = %q, want %q", got, wantResult)
 		}
 
-		body, err := os.ReadFile(filepath.Join(root, "file.txt"))
+		body, err := os.ReadFile(full)
 		if err != nil {
 			t.Fatalf("ReadFile failed: %v", err)
 		}
-		if string(body) != "original" {
-			t.Fatalf("file contents changed to %q, want %q", string(body), "original")
+		if string(body) != "replacement" {
+			t.Fatalf("file contents = %q, want %q", string(body), "replacement")
+		}
+		info, err := os.Stat(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("file perm = %04o, want 0600", perm)
+		}
+	})
+
+	t.Run("overwrites through a symlink inside the directory", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		target := filepath.Join(root, "target.txt")
+		if err := os.WriteFile(target, []byte("original"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(root, "link")); err != nil {
+			t.Fatal(err)
+		}
+
+		set := New(root)
+		if _, err := set.Run(t.Context(), "create_file", map[string]any{
+			"path":     "link",
+			"contents": "replacement",
+		}); err != nil {
+			t.Fatalf("overwrite failed: %v", err)
+		}
+
+		body, err := os.ReadFile(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != "replacement" {
+			t.Fatalf("target contents = %q, want %q", string(body), "replacement")
+		}
+		info, err := os.Lstat(filepath.Join(root, "link"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			t.Fatal("symlink was replaced with a regular file")
 		}
 	})
 

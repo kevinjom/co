@@ -212,7 +212,7 @@ func TestResolveCreate(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses existing target", func(t *testing.T) {
+	t.Run("returns an existing file and rejects a directory", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 
@@ -224,6 +224,14 @@ func TestResolveCreate(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		got, err := resolveCreate(root, "file.txt")
+		if err != nil {
+			t.Fatalf("resolveCreate existing file: %v", err)
+		}
+		if got != dest {
+			t.Fatalf("resolveCreate = %q, want %q", got, dest)
+		}
+
 		dirPath := filepath.Join(root, "existing_dir")
 		if err := os.Mkdir(dirPath, 0o755); err != nil {
 			t.Fatal(err)
@@ -233,10 +241,6 @@ func TestResolveCreate(t *testing.T) {
 			name string
 			path string
 		}{
-			{
-				name: "existing file",
-				path: "file.txt",
-			},
 			{
 				name: "existing directory",
 				path: "existing_dir",

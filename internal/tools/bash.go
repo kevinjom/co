@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultBashTimeout = 2 * time.Minute
+	defaultBashTimeout = 15 * time.Minute
 	maxBashOutput      = 32 * 1024
 	bashBinary         = "/bin/bash"
 )

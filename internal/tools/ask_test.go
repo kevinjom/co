@@ -65,6 +65,16 @@ func TestAskUserRejectsBadCalls(t *testing.T) {
 	}
 }
 
+func TestRecommendedIndexFindsThePrefix(t *testing.T) {
+	options := []string{"postgres", "(recommended) sqlite", "mysql"}
+	if RecommendedIndex(options) != 1 {
+		t.Fatalf("index %d", RecommendedIndex(options))
+	}
+	if RecommendedIndex([]string{"postgres", "sqlite"}) != 0 {
+		t.Fatal("unmarked list")
+	}
+}
+
 func TestAskUserNeedsATerminal(t *testing.T) {
 	set := New(t.TempDir())
 	out, err := set.Run(context.Background(), "ask_user", map[string]any{"question": "Pick one"})

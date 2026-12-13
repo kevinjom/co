@@ -68,16 +68,16 @@ func TestAskLineRepeatsUntilAnswered(t *testing.T) {
 	}
 	got, err := askLine(context.Background(), &out, read, tools.Question{
 		Text:    "Which database?",
-		Options: []string{"postgres", "sqlite"},
+		Options: []string{"postgres", "(recommended) sqlite"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "sqlite\n\nnearby" {
+	if got != "(recommended) sqlite\n\nnearby" {
 		t.Fatalf("answer %q", got)
 	}
 	text := out.String()
-	for _, phrase := range []string{"Which database?", "1. postgres", "2. sqlite", "option 9 is out of range", "reply: "} {
+	for _, phrase := range []string{"Which database?", "1. postgres", "2. (recommended) sqlite", "option 9 is out of range", "reply: "} {
 		if !strings.Contains(text, phrase) {
 			t.Fatalf("prompt missing %q\n%s", phrase, text)
 		}

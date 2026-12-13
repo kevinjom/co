@@ -184,6 +184,63 @@ func TestTurnAsksInTheTUI(t *testing.T) {
 	}
 }
 
+func TestAskStartsOnTheRecommendedOption(t *testing.T) {
+	m := openTestAsk(t, tools.Question{
+		Text:    "Which database?",
+		Options: []string{"postgres", "(recommended) sqlite"},
+	})
+	if m.tab().ask.cursor != 1 {
+		t.Fatalf("cursor %d", m.tab().ask.cursor)
+	}
+	plain := ansi.Strip(m.askView())
+	if !strings.Contains(plain, "(recommended) sqlite") || strings.Contains(plain, "(recommended) postgres") {
+		t.Fatalf("ask %q", plain)
+	}
+}
+
+func TestOpenQuestionStaysInsideTheWidth(t *testing.T) {
+	question := "Round 2. What does this print? ```java String s = \"a1b2\"; StringBuilder sb = new StringBuilder(); for (int i = 0; i < s.length(); i++) { if (Character.isDigit(s.charAt(i))) { sb.append(s.charAt(i)); } } System.out.println(sb); ```"
+	m := openTestAsk(t, tools.Question{
+		Text:    question,
+		Options: []string{"12", "124", "abc12"},
+	})
+	if m.tab().activity != "Ask" {
+		t.Fatalf("activity %q", m.tab().activity)
+	}
+	m.tab().blocks = []block{{
+		kind:   blockTool,
+		tool:   "ask_user",
+		detail: question,
+	}}
+	m.paint()
+
+	width := m.usableWidth()
+	for _, line := range strings.Split(m.View().Content, "\n") {
+		if w := lipgloss.Width(line); w > width {
+			t.Errorf("line width %d", w)
+		}
+	}
+	col := m.contentWidth()
+	var sawQuestion bool
+	for _, line := range strings.Split(m.renderTranscript(), "\n") {
+		plain := ansi.Strip(line)
+		if !strings.Contains(plain, "StringBuilder") && !strings.Contains(plain, "println") && !strings.Contains(plain, "Round 2") {
+			continue
+		}
+		sawQuestion = true
+		if w := lipgloss.Width(line); w >= col {
+			t.Errorf("question line width %d column %d: %q", w, col, plain)
+		}
+	}
+	if !sawQuestion {
+		t.Fatal("question missing from the transcript")
+	}
+	collapsed := strings.Join(strings.Fields(ansi.Strip(m.askView())), " ")
+	if !strings.Contains(collapsed, "StringBuilder") || !strings.Contains(collapsed, "println") {
+		t.Fatalf("ask %q", collapsed)
+	}
+}
+
 func TestAskQuestionWrapsWhileOpen(t *testing.T) {
 	question := "Does the @ file picker now filter to images, or show everything? Right now listProjectFiles returns every regular file in the tree."
 	m := openTestAsk(t, tools.Question{

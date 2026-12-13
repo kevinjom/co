@@ -40,7 +40,7 @@ Line and column numbers start at 1. A language-server result may name a file out
 
 `ask_user` waits for your answer. The model then continues in the same turn.
 
-The model may pass `options` when a short list would settle the question, and `multiple` when more than one option can apply. You can pick options and type your own words.
+The model may pass `options` when a short list would settle the question, and `multiple` when more than one option can apply. It prefixes one option with `(recommended)` only when it strongly prefers that option in this context. Otherwise the options stay unmarked. You can pick options and type your own words.
 
 In the terminal interface, Up and Down move, Space selects, and Enter sends.
 

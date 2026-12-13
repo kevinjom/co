@@ -93,10 +93,11 @@ func (m *model) openAsk(item *tab, msg askMsg) {
 	item.ask = &pendingAsk{
 		question: msg.question,
 		picked:   make([]bool, len(msg.question.Options)),
+		cursor:   recommendedCursor(msg.question),
 		reply:    msg.reply,
 		prior:    prior,
 	}
-	item.activity = "Ask " + strings.Join(strings.Fields(msg.question.Text), " ")
+	item.activity = "Ask"
 	if focused {
 		m.layout()
 		m.dirty = true
@@ -266,6 +267,10 @@ func (m *model) askView() string {
 		rows = append(rows, m.theme.dim.Render(truncateAsk(fmt.Sprintf("· %d more", len(options)-end), width)))
 	}
 	return strings.Join(rows, "\n")
+}
+
+func recommendedCursor(question tools.Question) int {
+	return tools.RecommendedIndex(question.Options)
 }
 
 func askWindowStart(n, cursor, limit int) int {

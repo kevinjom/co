@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+// RecommendedPrefix marks an option the model strongly prefers in this context.
+// The marker is optional and is part of that option's text.
+const RecommendedPrefix = "(recommended)"
+
 // Question is one ask_user call.
 type Question struct {
 	Text     string
@@ -31,6 +35,7 @@ func askUserSchema() Schema {
 		Name: "ask_user",
 		Description: "Ask the user one clarifying question and wait for the answer. " +
 			"Pass options when a short list would settle it. " +
+			"Prefix one option with (recommended) only when you strongly prefer it in this context; otherwise leave every option unmarked. " +
 			"Set multiple when more than one option can apply. " +
 			"The user can pick options and can also type their own words. " +
 			"Selected options come back one per line. Words they typed follow after a blank line.",
@@ -40,7 +45,7 @@ func askUserSchema() Schema {
 				"options": map[string]any{
 					"type":        "array",
 					"items":       map[string]any{"type": "string"},
-					"description": "Choices to show. Omit this when the user should answer in their own words. Keep the list to a handful.",
+					"description": "Choices to show. Prefix one option with (recommended) only when you strongly prefer it in this context. Leave every option unmarked when you do not. Omit this when the user should answer in their own words. Keep the list to a handful.",
 				},
 				"multiple": map[string]any{
 					"type":        "boolean",
@@ -127,6 +132,16 @@ func FormatAnswer(options []string, picked []int, typed string) (string, error) 
 		return typed, nil
 	}
 	return strings.Join(lines, "\n") + "\n\n" + typed, nil
+}
+
+// RecommendedIndex is the first option marked with RecommendedPrefix, or 0 when none is.
+func RecommendedIndex(options []string) int {
+	for i, option := range options {
+		if strings.HasPrefix(option, RecommendedPrefix) {
+			return i
+		}
+	}
+	return 0
 }
 
 func stringList(args map[string]any, key string) ([]string, error) {

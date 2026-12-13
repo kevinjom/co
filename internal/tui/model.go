@@ -1245,7 +1245,11 @@ func (m *model) applyEvent(item *tab, msg eventMsg) {
 	case agent.ToolStart:
 		item.answerOpen = false
 		item.reasoningOpen = false
-		item.activity = strings.TrimSpace(toolLabel(ev.Name) + " " + ev.Detail)
+		activity := strings.TrimSpace(toolLabel(ev.Name) + " " + ev.Detail)
+		if ev.Name == "ask_user" {
+			activity = toolLabel(ev.Name)
+		}
+		item.activity = activity
 		item.blocks = append(item.blocks, block{
 			kind:   blockTool,
 			tool:   ev.Name,

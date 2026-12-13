@@ -71,6 +71,35 @@ func TestReadFileKeepsBlankLines(t *testing.T) {
 	}
 }
 
+func TestReadFilePastTheEndStartsAtLineOne(t *testing.T) {
+	root := t.TempDir()
+	full := filepath.Join(root, "n.txt")
+	if err := os.WriteFile(full, []byte("a\n\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readFileWindow(t.Context(), full, 80, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "lines: 3\noffset: 80 is past the end\n1|a\n2|\n3|b"
+	if got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+
+	empty := filepath.Join(root, "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err = readFileWindow(t.Context(), empty, 5, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "lines: 0" {
+		t.Fatalf("empty file: %q", got)
+	}
+}
+
 func TestReadFileMarksAShortLineWindow(t *testing.T) {
 	root := t.TempDir()
 	full := filepath.Join(root, "n.txt")

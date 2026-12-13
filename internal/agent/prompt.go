@@ -16,6 +16,8 @@ func systemPrompt(cwd string, lsp bool, listed []skill.Skill, search string, mcp
 		"Answer questions about this codebase using tools.",
 		"If the user asks a non-technical question, tell them to ask ChatGPT or Google instead.",
 		"When the user names a file, read that file with read_file and do the work there.",
+		"Start read_file at line 1.",
+		"Pass offset only to continue a cut, or a line a tool result named.",
 		"Open another file only when the named file is not enough, such as its existing test file.",
 		"Create a file with create_file. An existing file is overwritten.",
 		"Write simple and clean code.",

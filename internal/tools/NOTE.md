@@ -11,6 +11,7 @@ A window that stops early says `truncated: true`.
 - Hitting the line limit used to return `lines: N` and a shorter body with no `truncated` line. A caller that trusted the flag treated a partial read as the whole file.
 - Filling the byte cap between lines used to say `truncated: true` and omit `cut` and `column`. The next line was missing, and the result did not name where to resume. That stop now names the dropped line and column 1.
 - A blank line used to take the same path as a line that did not fit. `piece == ""` meant both "empty line" and "nothing fit in the remaining bytes", so a file like `a`, a blank line, then `b` came back as only `1|a` plus `truncated: true`. An empty line is kept. A non-empty line that cannot fit one rune is still a cut.
+- An offset past the last line used to return `lines: N` and no body. The model called `read_file` again from line 1. That call now returns the file from line 1 and says the offset is past the end.
 
 ## `create_file`
 

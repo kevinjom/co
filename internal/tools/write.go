@@ -13,7 +13,7 @@ const maxWriteBytes = 1024 * 1024
 func createFileSchema() Schema {
 	return Schema{
 		Name:        "create_file",
-		Description: "Create a new text file. Fails if the path already exists. Parent directories are created. Cannot leave the working directory.",
+		Description: "Create or replace a text file. An existing file is overwritten. Parent directories are created. Cannot leave the working directory.",
 		Parameters: objectSchema(
 			map[string]any{
 				"path":     stringProp("File to create, relative to the working directory."),
@@ -59,11 +59,15 @@ func (s *Set) createFile(_ context.Context, args map[string]any) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if err := writeNew(filepath.Dir(dest), dest, []byte(contents), 0o644); err != nil {
-		if os.IsExist(err) {
-			return "", fmt.Errorf("path %q already exists", path)
-		}
+	mode := os.FileMode(0o644)
+	info, err := os.Stat(dest)
+	if err == nil {
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(err) {
 		return "", fmt.Errorf("creating file: %w", err)
+	}
+	if err := writeReplace(filepath.Dir(dest), dest, []byte(contents), mode); err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("created %s (%d bytes)", path, len(contents)), nil
 }
@@ -157,18 +161,6 @@ func requiredPath(args map[string]any) (string, error) {
 		return "", fmt.Errorf("path is required")
 	}
 	return path, nil
-}
-
-func writeNew(dir, dest string, data []byte, mode os.FileMode) error {
-	tmp, err := writeTemp(dir, data, mode)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp)
-	if err := os.Link(tmp, dest); err != nil {
-		return err
-	}
-	return nil
 }
 
 func writeReplace(dir, dest string, data []byte, mode os.FileMode) error {

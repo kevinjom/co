@@ -10,21 +10,23 @@ import (
 )
 
 const (
-	defaultReadLines = 200
-	maxReadBytes     = 32 * 1024
+	defaultReadLines = 2000
+	maxReadBytes     = 256 * 1024
 )
 
 func readFileSchema() Schema {
 	return Schema{
 		Name: "read_file",
 		Description: "Read a window of a text file. The result starts with the total line count. " +
-			"A line that does not fit is cut, and the result names the column to pass to continue it.",
+			"A window that stops early says truncated. " +
+			"A line that does not fit names the line and the column to pass to continue it. " +
+			"An offset past the end returns the file from line 1 and says the offset is past the end.",
 		Parameters: objectSchema(
 			map[string]any{
 				"path":   stringProp("File to read, relative to the working directory."),
 				"offset": intProp("First line to return, counting from 1. Defaults to 1."),
 				"column": intProp("First byte of that line to return, counting from 1. Pass the column from a cut result to read the rest of the line."),
-				"limit":  intProp("Maximum lines to return. Defaults to 200."),
+				"limit":  intProp("Maximum lines to return. Defaults to 2000."),
 			},
 			[]string{"path"},
 		),
@@ -70,6 +72,10 @@ func (s *Set) readFile(ctx context.Context, args map[string]any) (string, error)
 }
 
 func readFileWindow(ctx context.Context, full string, offset, column, limit int) (string, error) {
+	return readWindow(ctx, full, offset, column, limit, true)
+}
+
+func readWindow(ctx context.Context, full string, offset, column, limit int, notePastEnd bool) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -93,7 +99,11 @@ func readFileWindow(ctx context.Context, full string, offset, column, limit int)
 			return "", err
 		}
 		lineNo++
-		if lineNo < offset || kept >= limit || truncated {
+		if lineNo < offset {
+			continue
+		}
+		if kept >= limit || truncated {
+			truncated = true
 			continue
 		}
 		text := scanner.Text()
@@ -109,11 +119,15 @@ func readFileWindow(ctx context.Context, full string, offset, column, limit int)
 		room := maxReadBytes - window.Len() - len(prefix) - 1
 		if room <= 0 {
 			truncated = true
+			cutLine = lineNo
+			nextColumn = start + 1
 			continue
 		}
 		piece, cut := clipBytes(text, room)
-		if piece == "" {
+		if text != "" && piece == "" {
 			truncated = true
+			cutLine = lineNo
+			nextColumn = start + 1
 			continue
 		}
 		window.WriteString(prefix)
@@ -139,7 +153,23 @@ func readFileWindow(ctx context.Context, full string, offset, column, limit int)
 		fmt.Fprintf(&b, "cut: %d\ncolumn: %d\n", cutLine, nextColumn)
 	}
 	b.WriteString(window.String())
-	return strings.TrimRight(b.String(), "\n"), nil
+	out := strings.TrimRight(b.String(), "\n")
+	// A guessed offset past the end used to return only "lines: N".
+	// The model then read the same file again from line 1.
+	pastEnd := lineNo > 0 && offset > lineNo && kept == 0
+	if !notePastEnd || !pastEnd {
+		return out, nil
+	}
+	body, err := readWindow(ctx, full, 1, 1, limit, false)
+	if err != nil {
+		return "", err
+	}
+	note := fmt.Sprintf("offset: %d is past the end\n", offset)
+	line, rest, found := strings.Cut(body, "\n")
+	if !found {
+		return line + "\n" + strings.TrimRight(note, "\n"), nil
+	}
+	return line + "\n" + note + rest, nil
 }
 
 // byteColumn is the byte index of a 1-based column, snapped forward to a rune boundary.

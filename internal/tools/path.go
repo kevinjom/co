@@ -27,8 +27,9 @@ func resolve(root, path string) (string, error) {
 	return realCandidate, nil
 }
 
-// resolveCreate returns the path of a new file inside root.
-// The file must not exist. Missing parent directories are created.
+// resolveCreate returns the path of a file inside root.
+// An existing file is returned so the caller can overwrite it.
+// Missing parent directories are created. A directory is rejected.
 // A symlink that leaves root is rejected.
 func resolveCreate(root, path string) (string, error) {
 	if strings.TrimSpace(path) == "" {
@@ -86,7 +87,10 @@ func resolveCreate(root, path string) (string, error) {
 		if info.IsDir() {
 			return "", fmt.Errorf("path %q is a directory", path)
 		}
-		return "", fmt.Errorf("path %q already exists", path)
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("path %q is not a regular file", path)
+		}
+		return current, nil
 	}
 
 	for _, part := range parts[pending : len(parts)-1] {

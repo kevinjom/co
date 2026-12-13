@@ -644,6 +644,10 @@ func hang(prefix, text string, width int) string {
 }
 
 func wrapText(text string, width int) string {
+	// A line that fills the last column is wrapped by the terminal onto the next row.
+	if width > 1 {
+		width--
+	}
 	if width < 1 {
 		return text
 	}
